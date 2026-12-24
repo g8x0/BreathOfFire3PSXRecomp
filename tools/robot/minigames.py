@@ -1035,3 +1035,30 @@ def hatch(g):
     g.step(40, "RIGHT", "DOWN")
     g.step(120, "DOWN")
     return g.play_on(30000)
+
+
+def mirrors(g):
+    """The laser room of the colony: turn each mirror until the beam meets the target, then fire."""
+    turned = lambda n: (g.u16(0x80147A58 + n * 0x98 + 0x6C) >> 9) & 3
+    spots = (63, 99), (58, 94), (58, 104)
+    now = [turned(n) for n in range(3)]
+    wanted = min(((3, 0, 0), (0, 3, 3)), key=lambda w: sum((a - b) % 4 for a, b in zip(w, now)))
+    for n, spot in enumerate(spots):
+        for _ in range(4):
+            if turned(n) == wanted[n]:
+                break
+            press(g, spot, (-1, 0))
+            g.step(60)
+            g.play_on(2000)
+    return press(g, (62, 94), (0, -1))
+
+
+def laser(g):
+    """Over the broken edge of the colony's roof into the laser room, and the key into its console."""
+    if (63, 94) not in g.reach():
+        if not g.go((27, 7)):
+            return False
+        g.step(120, "DOWN", "LEFT")
+        g.play_on(3000)
+    g.lead(5)                                # only Momo can read it
+    return press(g, (64, 94), (0, -1), 0)
