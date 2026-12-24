@@ -4,6 +4,7 @@
 #include "func_override.h"
 #include "mod_plugins.h"
 #include "cpu_state.h"
+#include <cstdio>
 
 namespace {
 
@@ -23,6 +24,11 @@ constexpr uint32_t kEnemyRow = 0x801D8AE4;             /* Battle_DrawEnemyNamePa
 constexpr uint32_t kSmallNumber = 0x801D94D4;          /* Battle_DrawSmallNumber(x, y, colours, number; 65535 is "?") */
 constexpr uint32_t kEnemies = 0x801EB630, kEnemySize = 0x118, kKnown = 0x7F, kHp = 0x94;
 
+constexpr uint32_t kPreviewOne = 0x80164D2C;           /* Char_PreviewEquip(who, slot, item, flags, values): shops */
+constexpr uint32_t kPreviewAll = 0x80164EF8;           /* Char_PreviewEquipStats(who, six items, flags, values): menus */
+constexpr uint32_t kGlyphs = 0x80150098;               /* UI_TextDrawGlyphString(x, y, colours, text) */
+constexpr uint32_t kCharacters = 0x801448D8 + 0x90, kCharacterSize = 0xA4, kStats = 0x1C;
+
 /* The place of an option's value in its list, asked again only when something changed. */
 struct Choice {
     const char *id;
@@ -37,7 +43,7 @@ struct Choice {
     }
 };
 Choice s_battle_speed{"comfort.battle_speed"}, s_text{"comfort.text_speed"}, s_encounters{"comfort.encounters"},
-    s_enemy_hp{"comfort.enemy_hp"}, s_exp{"comfort.exp"}, s_zenny{"comfort.zenny"};
+    s_enemy_hp{"comfort.enemy_hp"}, s_equip{"comfort.equipment"}, s_exp{"comfort.exp"}, s_zenny{"comfort.zenny"};
 
 /* Faster battles: the game takes more steps in the same time. Music and sound keep their speed. Choosing commands and
  * the screens after a battle, where one reads and presses, stay as they are. */
@@ -124,6 +130,39 @@ int small_number(CPUState *cpu) {
     return 0;
 }
 
+/* Equipment: the game shows what a value would become. For the difference instead, the preview hands out 20000 plus the
+ * difference, which nothing else is, and the text is put right as it is drawn. */
+int s_differences = 0;
+int preview(CPUState *cpu, uint32_t values) {
+    static const uint32_t kAt[] = {4, 6, 10, 8};       /* attack, defence, intelligence, agility */
+    if (!s_equip.now()) return 0;
+    const uint32_t now = kCharacters + (cpu->gpr[4] & 0xFF) * kCharacterSize + kStats;
+    func_override_call_original(cpu);
+    for (int i = 0; i < 4; ++i)
+        psx_mod_write_half(values + 2 * i, (uint16_t)(20000 + psx_mod_read_half(values + 2 * i) - psx_mod_read_half(now + kAt[i])));
+    s_differences = 4;
+    return 1;
+}
+int preview_one(CPUState *cpu) { return preview(cpu, psx_mod_read_word(cpu->gpr[29] + 16)); }
+int preview_all(CPUState *cpu) { return preview(cpu, cpu->gpr[7]); }
+int glyphs(CPUState *cpu) {
+    if (!s_differences) return 0;
+    const uint32_t text = cpu->gpr[7];
+    int value = 0, digits = 0;
+    while (digits < 5) {
+        const uint8_t c = psx_mod_read_byte(text + digits);
+        if (c < '0' || c > '9') return 0;
+        value = value * 10 + c - '0';
+        ++digits;
+    }
+    if (psx_mod_read_byte(text + 5) || value < 19000 || value > 21000) return 0;
+    --s_differences;
+    char shown[8] = {};
+    std::snprintf(shown, sizeof shown, value == 20000 ? "  0" : "%+3d", value - 20000);
+    for (int i = 0; i < 6; ++i) psx_mod_write_byte(text + i, (uint8_t)shown[i]);
+    return 0;
+}
+
 struct Register {
     Register() {
         func_override_add("bof3.comfort.battle", kVSync, vsync, FO_CREDIT_SELF);
@@ -132,6 +171,9 @@ struct Register {
         func_override_add("bof3.comfort.enemy.panel", kEnemyPanel, enemy_panel, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.enemy.row", kEnemyRow, enemy_panel, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.enemy.number", kSmallNumber, small_number, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.equip.one", kPreviewOne, preview_one, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.equip.all", kPreviewAll, preview_all, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.equip.text", kGlyphs, glyphs, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.rewards", kExpSplit, exp_split, FO_CREDIT_SELF);
     }
 } s_register;

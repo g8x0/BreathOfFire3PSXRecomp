@@ -212,23 +212,23 @@ def machine(g):
     give(g, 1, 71)
     if not g.u8(FLAGS + 6 * 8 + 4) >> 5 & 1:
         use(g, (94, 52), (0, -1))
-    use(g, (94, 46), (0, -1))
+    use(g, (93, 47), (0, -1))
 
 
 def needle(g):
     """The lighthouse console: a needle runs up and down; stop it in the middle when the light is nearest."""
     for _ in range(6000):
-        if g.state()["free"]:
+        if g.state()["free"] or g.state()["mode"] == "message":
             return
-        dials = [g.read(ACTORS + i * 0x74, 0x40) for i in range(20)]
-        dials = [a for a in dials if a[0] and a[5] in (0x4A, 0x4C) and a[1] == 2]
+        raw = g.read(ACTORS, 20 * 0x74)
+        dials = [a for a in (raw[i:i + 0x40] for i in range(0, len(raw), 0x74)) if a[0] and a[5] == 0x45 and a[1] == 2]
         if any(a[0x36] == 8 and 28 <= a[0x2E] <= 32 for a in dials):
             g.tap("CROSS", 2, 60)
         g.step(1 if dials else 6)
 
 
 # (area, scenario, step of the scene, parts of that step) -> who plays it
-GAMES = {(8, 1, 6): ((18, 19), chop), (77, 6, 13): (range(256), needle)}
+GAMES = {(8, 1, 6): ((18, 19), chop), (77, 6, 13): (range(2, 256), needle)}
 
 
 def dress(g):
@@ -247,6 +247,8 @@ def play(g):
     if s["mode"] == "ability menu" and s["scenario"] == 6 and s["area"] in (94, 92):
         dress(g)
         return True
+    if s["mode"] == "message":
+        return False
     found = GAMES.get((s["area"], s["scenario"], s["scene"][3]))
     if not found or s["scene"][4] not in found[0]:
         return False
