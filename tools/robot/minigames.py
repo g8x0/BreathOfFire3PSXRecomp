@@ -527,6 +527,49 @@ def beyd(g):
     return g.party(7, 5, 2) or True
 
 
+EVENT = 0x801448EB         # the running scene event: mode, step, selection
+CRANE = [bytes((0x12, step)) for step in range(20, 32)]
+HOOK = 30                  # the crane's hook among what stands in the room; the crates are 0 to 3
+FROM = (15.5, 6.5), (19.5, 10.5), (18.5, 14.5), (10.5, 16.5)     # where the crates stand at first
+
+
+def standing(g, n):
+    x, y = struct.unpack("<ii", g.read(FISH + n * 0x98 + 0x34, 8))
+    return x / 65536, y / 65536
+
+
+def hook(g):
+    """The crane: hold CROSS while the hook moves away, let go over a crate's row, then the same along the row."""
+    crate = next((standing(g, n) for n in (2, 1, 0, 3) if standing(g, n) in FROM), None)
+    step = g.u8(EVENT + 1)
+    x, y = standing(g, HOOK)
+    if step in (22, 23):
+        g.step(1, *(["CROSS"] if crate and y > crate[1] else []))
+    elif step in (24, 25, 26):
+        g.step(3 if step == 24 else 1, *(["CROSS"] if crate and x > crate[0] else []))
+        if step == 24 and g.u8(EVENT + 1) == 24:
+            g.step(3)
+    else:
+        g.step(4)
+
+
+def crane(g):
+    """Lift three crates into the gap between the two floors and walk over them."""
+    for _ in range(5):
+        if sum(standing(g, n)[0] == 32.5 for n in range(4)) == 3:
+            break
+        if not press(g, (31, 18), (-1, 0)):
+            return False
+    if not g.go((32, 18)):
+        return False
+    for _ in range(12):
+        g.step(20, "UP", "RIGHT")
+        if g.spot()[1] < 9:
+            break
+    g.step(20)
+    return (45, 7) in g.reach()
+
+
 def play(g):
     s = g.state()
     if s["mode"] == "ability menu" and s["scenario"] == 6 and s["area"] in (94, 92):
@@ -537,6 +580,9 @@ def play(g):
         return True
     if s["mode"] == "message":
         return False
+    if s["area"] == 135 and g.read(EVENT, 2) in CRANE:
+        hook(g)
+        return True
     if (s["area"], s["scenario"]) == (75, 10) and g.u8(ROPE) == 2:
         rope(g)
         return True
@@ -897,3 +943,78 @@ def ram(g):
         ship()
         g.step(1)
     return sail(g, behind, 20000)
+
+
+def press(g, at, way, answer=0):
+    """Stand here, turn that way and press: a console or a switch. The answer is for its question."""
+    from bof3 import WAYS
+    if not g.go(at):
+        return False
+    g.step(6, *WAYS[way])
+    g.step(4)
+    g.tap("CROSS", 3, 30)
+    g.answers = answer if isinstance(answer, list) else [answer]
+    return g.play_on(12000)
+
+
+def ride(g):
+    """Step onto the black ship's moving platform; it carries the party to its next stop."""
+    from bof3 import WAYS
+    found = [p for p in g.people() if p["kind"] == 10]
+    if not found:
+        return False
+    x, y = found[0]["x"], found[0]["y"]
+    near = min(g.reach(), key=lambda c: abs(c[0] + .5 - x) + abs(c[1] + .5 - y))
+    if not g.go(near):
+        return False
+    dx, dy = x - .5 - near[0], y - .5 - near[1]
+    before = g.spot()
+    g.step(30, *WAYS[(1 if dx > 0 else -1, 0) if abs(dx) > abs(dy) else (0, 1 if dy > 0 else -1)])
+    g.step(200)
+    g.play_on(6000)
+    return g.spot() != before
+
+
+def main_switch(g):
+    """The platform's second program leads to the ID card, its third one to the main switch."""
+    console = (23, 76), (0, -1)
+
+    def door(x, y):
+        found = [e for e in g.exits() if any(tuple(c) == (x, y) for c in e["cells"])]
+        done = bool(found) and g.leave(found[0])
+        g.step(60)
+        return done
+
+    if 6 not in g.read(0x801448D8 + 0xB74, 32):
+        if not (press(g, *console, 1) and ride(g) and ride(g) and door(1, 85) and press(g, (3, 155), (0, -1))
+                and door(18, 155)):
+            return False
+    def back():
+        for _ in range(5):
+            if console[0] in g.reach():
+                return True
+            ride(g)
+        return False
+
+    return back() and press(g, *console, 2) and ride(g) and ride(g) and ride(g) and door(20, 112) \
+        and press(g, (36, 140), (0, -1)) and door(33, 141) and back()
+
+
+BOOST = 0x801FD288         # the counter of the black ship's engine, in the low byte
+
+
+def boost(g):
+    """Talk to Momo at the engine just as the counter comes to 100."""
+    momo = next((p for p in g.people() if p["talk"] == 0x8000), None)
+    if not momo:
+        return False
+    if g.u8(BOOST) > 99:                     # too late: talking to her starts it again
+        g.talk(momo["slot"])
+        g.play_on(6000)
+    if not g.go((11, 90), (10, 89), (10, 91), (9, 90)):
+        return False
+    for _ in range(9000):
+        if g.u8(BOOST) in (98, 99):
+            break
+        g.step(2)
+    return g.talk(momo["slot"]) and g.play_on(20000)
