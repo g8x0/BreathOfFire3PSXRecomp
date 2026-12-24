@@ -1555,3 +1555,47 @@ def garden(g):
     if (44, 14) in g.reach():
         doors(g, (44, 15))
     return doors(g, (1, 75))
+
+
+def pray(g):
+    """Ryu's dream: "Bow down and pray before me": close the words, then touch nothing until the light moves."""
+    if not g.go((62, 50)):
+        return False
+    g.step(3, "RIGHT", "DOWN")
+    g.step(2)
+    for _ in range(300):                         # step 12 of the scene counts to 450 without a button
+        step = g.u8(EVENT + 1)
+        if step == 12:
+            g.until(lambda: g.u8(EVENT + 1) != 12, 1200)
+            return g.play_on(3000)
+        if g.state()["message"][:2] in ([3, 0], [2, 0]) or not g.u8(EVENT):
+            g.tap("CROSS", 2, 20)
+        else:
+            g.step(4)
+    return False
+
+
+def out_of_eden(g):
+    """The space station: up from Eden, back through the garden and to the terminal by the green path."""
+    if (37, 54) in g.reach() and g.go((37, 54)):
+        g.step(12, "LEFT", "UP")                 # the lift goes by itself
+        g.step(200)
+        g.play_on(1500)
+    if g.u16(0x80143F00) == 172:
+        doors(g, (33, 5), (12, 73), (58, 15), (62, 95), (8, 44), (31, 41), (24, 8))
+    if (12, 29) in g.reach():                    # the right one of the terminals upstairs: the laser lock
+        doors(g, (10, 29), (69, 3), (152, 14))
+        press(g, (20, 7), (-1, 0), 0)
+        doors(g, (25, 3), (135, 37), (75, 11))
+    for cell in ((9, 24), (20, 24), (20, 37)):   # the terminal is below the balcony: round through the hall
+        g.go(cell)
+    return press(g, (17, 35), (-1, 0), 0)
+
+
+def locks(g):
+    """The rooms before Myria's sanctum: the short way through, to the ladder down."""
+    if (48, 61) in g.reach() and g.u16(0x80143F00) == 157:
+        doors(g, (48, 60))
+    if g.u16(0x80143F00) == 158:
+        doors(g, (2, 16))
+    return doors(g, (34, 50), (12, 17), (36, 34), (4, 14), (25, 26), (69, 9))

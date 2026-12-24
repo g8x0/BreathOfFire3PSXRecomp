@@ -512,8 +512,11 @@ class Game:
         """Everyone full, in the save block and in the battle's own copies."""
         rows = [SAVE + 0x90 + i * CHARACTER for i in range(8)]
         rows += [GAME + i * MEMBER + 0x74 for i in range(self.u8(GAME + 0x3C4))]
+        fighting = self.u16(GAME_MODE) == 5
         for at in rows:
             hp, ap, top, tap = struct.unpack("<HH4xHH", self.read(at + 0x14, 12))
+            if fighting and at >= GAME and top:          # it skipped the small fights, so the big ones hit too hard
+                top = 999
             if top and (hp, ap) != (top, tap):
                 self.write(at + 0x14, struct.pack("<HH", top, tap))
             if top and self.u16(GAME_MODE) == 2 and self.u16(at + 0x0C):
