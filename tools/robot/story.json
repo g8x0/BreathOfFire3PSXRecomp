@@ -1,7 +1,18 @@
-{"about": "Where the story goes on, in order: areas, and the story flag (scenario.bit) that shows the place is done with. Flags and area numbers as in bof3-decomp.",
+{"about": "Where the story goes on, in order; see Explorer in explore.py. Flags (scenario.bit) and area numbers as in bof3-decomp.",
  "guide": [
-  [[8], "1.6"], [[8], "1.5"], [[8], "1.7"],
-  [[23], "1.9"], [[23], "1.10"], [[22], "1.12"], [[22], "1.16"], [[22], "1.18"],
-  [[5], "1.21"], [[5], "1.22"],
-  [[0], "1.58"], [[0], "1.60"], [[13], "1.62"]
+  {"areas": [8], "flag": "1.6"},
+  {"areas": [8], "flag": "1.5"},
+  {"areas": [8], "flag": "1.7"},
+  {"areas": [23], "flag": "1.9"},
+  {"areas": [23], "flag": "1.10"},
+  {"areas": [22], "flag": "1.12", "at": [[92, 13], [93, 13], [91, 13], [94, 13]]},
+  {"areas": [22], "flag": "1.13", "at": [[81, 31], [82, 31]]},
+  {"areas": [22], "flag": "1.15", "at": [[65, 9], [2, 7], [48, 7]]},
+  {"areas": [22], "flag": "1.16", "at": [[61, 10]]},
+  {"areas": [22], "flag": "1.18"},
+  {"areas": [5], "flag": "1.21"},
+  {"areas": [5], "flag": "1.22"},
+  {"areas": [0], "flag": "1.58"},
+  {"areas": [0], "flag": "1.60"},
+  {"areas": [13], "flag": "1.62"}
  ]}

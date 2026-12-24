@@ -2,7 +2,7 @@
 
 **Breath of Fire III** (PlayStation, USA, SLUS-00422, version 1.0) as a native game, built on [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp) from your own disc.
 
-**Status: early.** It builds on Windows and reaches the title screen and the name entry screen. Nothing past that has been tested, and there is nothing to download.
+**Status: early.** It builds and runs on Windows. Every one of the game's 200 areas loads, saving and loading work, and an automatic player is working its way through the story. Nobody has played it from start to finish yet, and there is nothing to download.
 
 > **Bring your own disc.** No game data, BIOS, music, hack or translation is in this repository or will be in any release.
 
@@ -28,6 +28,8 @@ python tools/build.py --disc "path/to/Breath of Fire III (USA).cue"
 ```
 
 Your disc is only read, never copied or changed. No BIOS file is needed: the build uses the toolkit's free OpenBIOS. The game is written to `build/release`.
+
+`python tools/package.py` then makes the player zip in `dist`. It also builds the launcher, which needs the .NET 8 SDK and the Companion Launcher packages (see [launcher/README.md](launcher/README.md)).
 
 ## Credits
 

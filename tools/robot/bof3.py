@@ -411,7 +411,7 @@ class Game:
     def play_on(self, frames=6000):
         """Press through dialogue, scenes and battles until the player can walk again."""
         end = self.frame + frames
-        calm = turn = 0
+        calm = turn = talked = 0
         while self.frame < end:
             s = self.state()
             if s["free"]:
@@ -432,10 +432,16 @@ class Game:
             elif s["mode"] in ("shop", "menu"):
                 self.tap("TRIANGLE", 3, 12)  # nothing to buy or save here: back out
             else:
+                for _ in range(self.answer):
+                    self.tap("DOWN", 3, 4)
+                talked += 1
+                if talked > 90 and talked % 7 < 3:      # going round in circles: try the other answers
+                    self.tap(("DOWN", "DOWN", "UP", "RIGHT")[talked // 7 % 4], 3, 5)
                 self.tap("CROSS", 3, 7)
         return False
 
     # --- battle -----------------------------------------------------------------------------
+    answer = 0          # which answer to give to questions
     cheat = False       # weak enemies and a full party: for getting through the story, not for testing fights
 
     def weaken(self):
