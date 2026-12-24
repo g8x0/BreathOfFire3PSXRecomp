@@ -9,6 +9,7 @@
 #include "bof3_options.h"
 #include "cpu_state.h"
 #include "func_override.h"
+#include "host_osd.h"
 #include "mod_plugins.h"
 
 void bof3_fixes_field(CPUState *cpu);                  /* bof3_fixes.cpp */
@@ -88,8 +89,30 @@ bool formation_known(const Master &m) { return m.formation == kLangLyre ? bit(kL
 
 int s_waiting = 0;                                  /* one bit for each pupil who gets a lesson */
 
+/* Says once that someone can go and get the next lesson. */
+void lessons() {
+    static int told[7] = {}, wait = 0;
+    if (++wait < 30) return;
+    wait = 0;
+    if (bof3_option_index("comfort.lessons") != 1) return;
+    for (int who = 0; who < 7; ++who) {
+        const int at = psx_mod_read_byte(record(who) + kMaster), levels = studied(who);
+        if (at >= kCount || !(psx_mod_read_byte(record(who) + kJoined) & 1)) { told[who] = 0; continue; }
+        const Master &m = kMasters[at];
+        const Lesson *l = next_lesson(m);
+        const int due = m.formation >= 0 ? levels >= 3 && !formation_known(m) ? 3 : 0 : l && levels >= l->after ? l->after : 0;
+        const int mark = due ? at << 8 | due : 0;
+        if (mark && mark != told[who]) {
+            const std::string name = text(record(who), 5);
+            host_osd_push((name + " is ready for a lesson from " + m.name + ".").c_str(), 5000);
+        }
+        told[who] = mark;
+    }
+}
+
 int update_field(CPUState *cpu) {
     bof3_fixes_field(cpu);
+    lessons();
     if (!s_waiting) return 0;
     const int waiting = s_waiting;
     s_waiting = 0;

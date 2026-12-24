@@ -60,6 +60,7 @@ Choice s_battle_speed{"comfort.battle_speed"}, s_text{"comfort.text_speed"}, s_e
 int vsync(CPUState *cpu) {
     bof3_descriptions_step();
     bof3_fixes_step();
+    bof3_notices_step();
     static uint32_t turn = 0;
     const int faster = s_battle_speed.now();
     if (!faster || cpu->gpr[4] != 2 || cpu->gpr[31] < kMain || cpu->gpr[31] >= kMainEnd) return 0;

@@ -878,14 +878,20 @@ class Game:
             got = self.go(*around)
             if got is None:
                 return True
-            if not got:
-                return False
+            if not got:                      # somebody is in the way there: try another side
+                x, y = self.spot()
+                worst = min(around, key=lambda c: abs(c[0] - x) + abs(c[1] - y), default=None)
+                if worst is None:
+                    return False
+                done.add((worst, around[worst]))
+                continue
             p = next((q for q in self.people() if q["slot"] == who), p)
             x, y = self.spot()
             here = round(x), round(y)
             dx, dy = p["x"] - x, p["y"] - y
             way = around.get(here) or (((dx > 0) - (dx < 0), 0) if abs(dx) >= abs(dy) else (0, (dy > 0) - (dy < 0)))
             done.add((here, way))
+            done |= {(c, d) for c, d in around.items() if abs(c[0] - x) + abs(c[1] - y) < 0.6}
             self.step(4, *WAYS[way])
             self.step(4)
             self.tap("CROSS", 3, 20)
