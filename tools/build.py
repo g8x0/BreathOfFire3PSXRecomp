@@ -43,8 +43,10 @@ def main():
                 "--identity-only", "--write-boot-exe", BOOT.parent, "--json-out", BOOT.parent / "probe.json")
         run(sys.executable, cli, "generate", *common, "--no-toolchain-download")
     if a.step != "generate":
-        options = ("-DPSX_RECOMP_UI=OFF", "-DPSX_BUILD_MODE=" + a.mode,
-                   "-DCMAKE_BUILD_TYPE=" + ("Release" if a.mode == "release" else "Debug"),
+        # The debug build is the one tools/robot drives: full speed, with the toolkit's remote control in.
+        options = ("-DPSX_RECOMP_UI=OFF", "-DPSX_DEBUG_TOOLS=" + ("ON" if a.mode == "debug" else "OFF"),
+                   "-DPSX_BUILD_MODE=" + a.mode,
+                   "-DCMAKE_BUILD_TYPE=" + ("Debug" if a.mode == "quick" else "Release"),
                    "-DPSXRECOMP_ROOT=" + ENGINE.as_posix(),
                    "-DPython3_EXECUTABLE=" + Path(sys.executable).as_posix())
         run(sys.executable, cli, "rebuild", *common, "--build-dir", ROOT / "build" / a.mode, "--no-pgo",
