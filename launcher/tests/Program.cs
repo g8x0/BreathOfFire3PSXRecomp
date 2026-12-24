@@ -1,0 +1,388 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Companion.Launcher.Core;
+using Companion.Launcher.Input;
+using Companion.Launcher.Updates;
+
+// Checks for the launcher, on made-up files in a temporary folder. The game is never started.
+var root = Directory.CreateTempSubdirectory("bof3-companion-test-").FullName;
+var checks = 0;
+void Check(bool condition, string label) { if (!condition) throw new Exception("FAIL: " + label); checks++; }
+string Fails(Action action, string label)
+{
+    try { action(); } catch (Exception error) when (error is InvalidOperationException or SettingsValidationException or InvalidDataException) { checks++; return error.Message; }
+    throw new Exception("FAIL: " + label + " was not refused");
+}
+var running = false;
+GameProcess.Pretend = _ => running;
+var profile = GameAdapter.Original;
+var track = MadeUpDisc.Track("SLUS_004.22");
+var toml = MadeUpDisc.GameToml(track);
+string NewGame(string name)
+{
+    var folder = Path.Combine(root, name);
+    Directory.CreateDirectory(folder);
+    File.WriteAllText(Path.Combine(folder, GameProcess.ExeName), "not a program");
+    return folder;
+}
+GameAdapter Adapter(string folder, string data = "data", GameOptions? options = null, string? game = null) => new((Path.Combine(root, data), folder), options ?? GameOptions.Load(), game ?? toml);
+JsonElement On(string value) => OptionValue.From(value);
+
+try
+{
+    // ---- options.json: every row comes from it
+    {
+        var options = GameOptions.Load();
+        using var json = JsonDocument.Parse(GameOptions.Resource("options.json"));
+        var listed = json.RootElement.GetProperty("options").EnumerateArray().ToList();
+        var adapter = Adapter(NewGame("rows"));
+        var pages = json.RootElement.GetProperty("pages").EnumerateArray().ToDictionary(page => page.GetProperty("id").GetString()!, page => page.GetProperty("label").GetString()!);
+        foreach (var option in listed)
+        {
+            var row = adapter.Definition.Options.Single(row => row.Id == option.GetProperty("id").GetString());
+            Check(row.Label == option.GetProperty("label").GetString() && row.Section == pages[option.GetProperty("page").GetString()!] && row.Help == option.GetProperty("help").GetString()
+                && GameOptions.TextOf(row.DefaultValue) == option.GetProperty("default").GetString(), "row " + row.Id);
+        }
+        Check(options.All.Count == listed.Count && adapter.Definition.Options.Count == listed.Count + 16, "no other rows than the disc, the folder and the keys");
+        foreach (var preset in adapter.Presets)
+            foreach (var (id, value) in preset.Values)
+                Check(options.Find(id) is { } entry && OptionValidation.ValidateValue(entry.Row, value) is null, $"preset {preset.Id}: {id} is in options.json with this value");
+        Check(adapter.Presets[0].Values.Count == listed.Count && adapter.Presets[1].Values.Count == 4, "two presets");
+        // Setting everything Enhanced sets leaves none of its rows greyed out.
+        var all = options.All.ToDictionary(entry => entry.Id, entry => entry.Row.DefaultValue);
+        foreach (var (id, value) in adapter.Presets[1].Values) all[id] = value;
+        Check(adapter.Presets[1].Values.Keys.All(id => options.Reason(options.Find(id)!, all) is null), "Enhanced turns on what its options need");
+        foreach (var broken in new[] { ("\"page\": \"sound\"", "\"page\": \"nowhere\""), ("\"video.rewind\": [\"true\"]", "\"video.gone\": [\"true\"]"), ("\"store\": \"settings\"", "\"store\": \"cloud\"") })
+            Fails(() => GameOptions.Parse(GameOptions.Resource("options.json").Replace(broken.Item1, broken.Item2)), "options.json with " + broken.Item2);
+    }
+
+    // ---- settings.toml: typed, complete, and nothing of the player's is lost
+    {
+        var folder = NewGame("settings");
+        var file = Path.Combine(folder, "settings.toml");
+        var adapter = Adapter(folder, "settings-data");
+        var controller = new LauncherController(adapter);
+        Check(controller.Snapshot.Values["video.internal_resolution"].GetString() == "1x" && controller.Snapshot.Values["video.fast_boot"].GetBoolean() && !File.Exists(file), "without a file the rows show options.json's defaults, and reading writes nothing");
+        controller.Commit("audio.volume", On("80"));
+        var made = File.ReadAllText(file);
+        Check(made.StartsWith("settings_format = 2\n\n["), "a new file starts with settings_format = 2: " + made);
+        foreach (var line in new[] { "internal_resolution = \"1x\"", "fullscreen = 0", "volume = 80", "scanline_strength = 0.5", "fast_boot = true", "rewind_depth = 100", "vsync = \"on\"", "spu_hq = false" })
+            Check(made.Contains("\n" + line + "\n"), "written as the game reads it: " + line);
+        Check(!made.Contains("window_width"), "an empty value leaves the key out");
+        controller.Commit("video.window_width", On("1280"));
+        Check(File.ReadAllText(file).Contains("\nwindow_width = 1280\n"), "a window size is a number");
+        controller.Commit("video.window_width", On(""));
+        Check(!File.ReadAllText(file).Contains("window_width"), "and goes away again");
+        controller.Commit("video.scanline_strength", On("1"));
+        Check(File.ReadAllText(file).Contains("\nscanline_strength = 1.0\n"), "a fraction keeps its decimal point");
+
+        const string Mine = "# mine\n[video]\nfullscreen = 0 # window\nwindow_width = 1500\nscanline_strength = 0.50\ninternal_resolution = \"7x\"\nvsync = 1\nfuture = [1, 2]\n\n[audio]\nvolume = 100\n\n[controller]\np1_device = \"pad\"\n\n[secret.table]\nx = 1\n";
+        File.WriteAllText(file, Mine);
+        controller = new(adapter);
+        var values = controller.Snapshot.Values;
+        Check(values["video.window_width"].GetString() == "1500" && values["video.scanline_strength"].GetString() == "0.5" && values["video.internal_resolution"].GetString() == "7x" && values["video.vsync"].GetString() == "on",
+            "numbers compare as numbers, values outside the list are shown, a value of the wrong type is the default");
+        Check(adapter.Definition.Options.Single(option => option.Id == "video.window_width").Choices![^1].Label == "1500 (set in the file)", "the extra value has a label");
+        controller.Commit("audio.volume", On("30"));
+        var kept = File.ReadAllText(file);
+        Check(kept.StartsWith("# mine\nsettings_format = 2\n") || kept.StartsWith("settings_format = 2\n"), "a missing settings_format is added at the top: " + kept);
+        foreach (var line in new[] { "# mine", "fullscreen = 0 # window", "window_width = 1500", "scanline_strength = 0.50", "internal_resolution = \"7x\"", "future = [1, 2]", "p1_device = \"pad\"", "[secret.table]", "x = 1", "volume = 30", "vsync = \"on\"", "rewind = false" })
+            Check(kept.Split('\n').Contains(line), "kept or filled in: " + line);
+        Check(TomlDocument.Parse(kept).Get("", "settings_format") == TomlValue.Of(2), "settings_format is above every section");
+        File.WriteAllText(file, kept.Replace("settings_format = 2", "settings_format = 3"));
+        controller = new(adapter);
+        controller.Commit("audio.volume", On("40"));
+        Check(File.ReadAllText(file).Contains("settings_format = 3\n"), "a newer format number stays");
+
+        // The game is running
+        running = true;
+        var before = File.ReadAllText(file);
+        Check(Fails(() => controller.Commit("audio.volume", On("50")), "a change while the game runs").Contains("Close the game"), "the refusal says why");
+        Check(File.ReadAllText(file) == before, "and nothing was written");
+        controller = new(adapter);
+        File.WriteAllText(file, "[video]\nrewind = true\n");
+        controller = new(adapter);
+        controller.Commit(GameAdapter.DiscId, On(Path.Combine(root, "later.cue")));
+        Check(File.ReadAllText(file) == "[video]\nrewind = true\n", "choosing a disc works meanwhile and leaves the file alone");
+        running = false;
+
+        // A broken file: the game would throw it away, the launcher does not write over it.
+        File.WriteAllText(file, "[video]\nrewind = perhaps\n");
+        controller = new(adapter);
+        Check(Fails(() => controller.Commit("audio.volume", On("50")), "a change to a broken file").Contains("Line 2") && File.ReadAllText(file).Contains("perhaps"), "a broken settings.toml is named and left alone");
+        File.Delete(file);
+
+        // Greyed out rows
+        controller = new(adapter);
+        var available = adapter.CheckOptions(profile, controller.Snapshot.Values);
+        Check(available.Options["video.rewind_depth"] == "Turn on \"Rewind\" first." && !available.Options.ContainsKey("video.window_width"), "a row that needs another one says so");
+        controller.Commit("video.fullscreen", On("1"));
+        Check(adapter.CheckOptions(profile, controller.Snapshot.Values).Options["video.window_width"] == "Only when \"Full screen\" is set to Window.", "and names the choice");
+        // Presets
+        foreach (var preset in adapter.Presets.Reverse())
+        {
+            var next = controller.Snapshot.Values.ToDictionary(pair => pair.Key, pair => pair.Value);
+            foreach (var (id, value) in preset.Values) next[id] = value;
+            adapter.ApplySettings(profile, next, adapter.ReadSettings(profile).Revision);
+            var read = adapter.ReadSettings(profile).Values;
+            Check(preset.Values.All(pair => read[pair.Key].GetRawText() == pair.Value.GetRawText()), "preset reads back: " + preset.Id);
+        }
+    }
+
+    // ---- bof3.ini: the game's own options, as soon as options.json has one
+    {
+        var options = GameOptions.Parse("""
+            { "pages": [ { "id": "p", "label": "Extras", "about": "Made up." } ], "options": [
+              { "id": "play.speed", "page": "p", "label": "Speed", "kind": "choice", "store": "game", "default": "1", "help": "", "choices": [["1", "Normal"], ["2", "Fast"]] },
+              { "id": "play.hint", "page": "p", "label": "Hints", "kind": "bool", "store": "game", "default": "false", "help": "" } ] }
+            """);
+        var folder = NewGame("own");
+        var file = Path.Combine(folder, "bof3.ini");
+        File.WriteAllText(file, "# game\n\n[later]\nthing = 5\n\n[play]\nspeed = 2\n");
+        var controller = new LauncherController(Adapter(folder, "own-data", options));
+        Check(controller.Snapshot.Values["play.speed"].GetString() == "2" && !controller.Snapshot.Values["play.hint"].GetBoolean(), "bof3.ini is read");
+        controller.Commit("play.hint", OptionValue.From(true));
+        Check(File.ReadAllText(file) == "# game\n\n[later]\nthing = 5\n\n[play]\nspeed = 2\nhint=true\n", "and written, with the keys of a newer game kept: " + File.ReadAllText(file));
+        Check(!File.ReadAllText(Path.Combine(folder, "settings.toml")).Contains("speed"), "not into settings.toml");
+        Check(!File.Exists(Path.Combine(root, "settings", "bof3.ini")), "no bof3.ini when no option needs one");
+    }
+
+    // ---- keybinds.ini
+    {
+        var folder = NewGame("keys");
+        var file = Path.Combine(folder, "keybinds.ini");
+        var adapter = Adapter(folder, "keys-data");
+        var controller = new LauncherController(adapter);
+        Check(controller.Snapshot.Values["keys.cross"].GetString() == "X" && controller.Snapshot.Values["keys.select"].GetString() == "Right Shift", "the game's own default keys");
+        File.WriteAllText(file, "# keys\n[player1]\nup        = Up\ncross     = K, Mouse1\ncircle    = Mouse2\nl3 = T\n\n[player2]\ncross     = X\n");
+        controller = new(adapter);
+        var notes = adapter.CheckOptions(profile, controller.Snapshot.Values).Notes;
+        Check(controller.Snapshot.Values["keys.cross"].GetString() == "K" && notes["keys.cross"].Contains("Mouse1") && controller.Snapshot.Values["keys.circle"].GetString() == "None" && notes["keys.circle"].Contains("Mouse2"), "what a row cannot show is noted");
+        controller.Commit("keys.cross", On("J"));
+        var text = File.ReadAllText(file);
+        Check(text.Contains("= J, Mouse1") && text.Contains("circle    = Mouse2") && text.Contains("l3 = T") && text.Contains("[player2]\ncross     = X\n"), "only the changed key is written, its second key stays: " + text);
+        Check(Fails(() => controller.Commit("keys.up", On(",")), "the comma key").Contains("comma"), "the comma cannot be a key here");
+    }
+
+    // ---- the disc
+    {
+        var folder = NewGame("disc-game");
+        var adapter = Adapter(folder, "disc-data");
+        var values = adapter.ReadSettings(profile).Values.ToDictionary(pair => pair.Key, pair => pair.Value);
+        Readiness With(string path) { values[GameAdapter.DiscId] = On(path); return adapter.CheckReady(profile, values); }
+        Check(With("") is { Ready: false } none && none.Choose.Contains(GameAdapter.DiscId), "no disc yet");
+        var cue = MadeUpDisc.Write(Path.Combine(root, "disc"), track);
+        Check(!With(cue).Ready && adapter.PendingCheck(profile, values) is not null, "a new disc has to be checked");
+        await adapter.RunCheckAsync(profile, values, null, default);
+        Check(With(cue).Ready && adapter.PendingCheck(profile, values) is null && With(cue).Summary.Contains("version 1.0"), "the right disc");
+        Check(Adapter(folder, "disc-data").CheckReady(profile, values).Ready, "remembered at the next start");
+        With(Path.Combine(root, "disc", "two.bin"));
+        var plan = adapter.BuildLaunchPlan(profile, values, false);
+        Check(plan.Arguments.SequenceEqual(new[] { "--no-launcher", "--disc", cue }) && plan.WorkingDirectory == folder && plan.Executable == Path.Combine(folder, GameProcess.ExeName), "picking any .bin starts the game with the cue sheet");
+        Check(adapter.CheckOptions(profile, values).Notes[GameAdapter.DiscId].Contains("right"), "the disc row says so too");
+
+        async Task Refused(string name, byte[] bytes, string says)
+        {
+            var path = MadeUpDisc.Write(Path.Combine(root, "disc-" + name), bytes);
+            With(path);
+            await adapter.RunCheckAsync(profile, values, null, default);
+            var answer = With(path);
+            Check(!answer.Ready && answer.Summary.Contains(says) && answer.Choose.Contains(GameAdapter.DiscId), $"{name}: {answer.Summary}");
+        }
+        var patched = (byte[])track.Clone();
+        patched[20 * 2352 + 100] ^= 1;
+        await Refused("patched", patched, "patch");
+        await Refused("short", track[..^2352], "size");
+        await Refused("europe", MadeUpDisc.Track("SLES_111.11"), "a European PlayStation disc, SLES-11111");
+        await Refused("japan", MadeUpDisc.Track("SLPS_111.11"), "a Japanese PlayStation disc");
+        await Refused("other", MadeUpDisc.Track("SLUS_111.11"), "SLUS-11111");
+        await Refused("not", MadeUpDisc.Track("X.EXE", "SOMETHING ELSE"), "not a PlayStation disc");
+        File.Delete(Path.Combine(root, "disc-not", "two.bin"));
+        Check(With(Path.Combine(root, "disc-not", "disc.cue")).Summary.Contains("two.bin"), "a missing track is named");
+        var alone = Path.Combine(root, "alone.bin");
+        File.WriteAllBytes(alone, track);
+        Check(With(alone).Summary.Contains(".cue file"), "a .bin without its cue sheet");
+        Check(!With(Path.Combine(root, "nothing.cue")).Ready, "a file that is gone");
+        var chd = Path.Combine(root, "disc.chd");
+        File.WriteAllBytes(chd, MadeUpDisc.Chd(MadeUpDisc.Bytes / 2352));
+        Check(With(chd) is { Ready: true } left && left.Summary.Contains("when it starts") && adapter.BuildLaunchPlan(profile, values, false).Arguments[2] == chd, "a CHD is left to the game");
+        File.WriteAllBytes(chd, MadeUpDisc.Chd(99));
+        Check(!With(chd).Ready, "a CHD of another size");
+        // The real game.toml can be read.
+        _ = new DiscCheck(GameOptions.Resource("game.toml"), new FileHashCache(Path.Combine(root, "x.json")));
+
+        // Your own discs, read in place.
+        foreach (var name in new[] { "BOF3_DISC", "BOF3_DISC_11" })
+            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } real)
+            {
+                var own = Adapter(folder, "real-data", game: GameOptions.Resource("game.toml"));
+                values[GameAdapter.DiscId] = On(real);
+                var first = own.CheckReady(profile, values).Summary;
+                var time = System.Diagnostics.Stopwatch.StartNew();
+                await own.RunCheckAsync(profile, values, null, default);
+                Console.WriteLine($"{name}: {first} -> {time.Elapsed.TotalSeconds:0.0} s -> {own.CheckReady(profile, values)}");
+                if (name == "BOF3_DISC") Check(own.CheckReady(profile, values).Ready, "the real disc is right");
+            }
+    }
+
+    // ---- controllers: input.ini and the deadzone in settings.toml
+    {
+        var folder = NewGame("pads");
+        var file = Path.Combine(folder, "input.ini");
+        File.WriteAllText(file, "; mine\n[controller]\nenabled = true\ndeadzone = 3277\n\n[mapping]\ncross = b\ncircle = a\nr3 = rightstick\n\n[mapping.0300other]\ncross = y\n");
+        File.WriteAllText(Path.Combine(folder, "settings.toml"), "settings_format = 2\n\n[controller]\np1_deadzone = 6553\n");
+        var adapter = Adapter(folder, "pads-data");
+        var pads = adapter.ImportExisting(profile)!;
+        Check(pads.DefaultProfile.BindingsFor("psx.cross").Single().Control == PhysicalControl.East && pads.DefaultProfile.LeftStick.InnerDeadzone == 0.2, "starts from what the game does now");
+        Check(adapter.InputActions.Count == 18 && adapter.InputActions.All(action => !action.Id.Contains("rs_") && !action.Id.EndsWith("3")), "only buttons the game reads");
+        pads.DefaultProfile.Bindings["psx.cross"] = new() { new PadBinding(PhysicalControl.West).ToString() };
+        pads.Profiles[0] = pads.DefaultProfile with { LeftStick = pads.DefaultProfile.LeftStick with { InnerDeadzone = 0.3 } };
+        pads.Profiles.Add(pads.DefaultProfile with { Id = "own", DeviceKey = "1234:5678", DeviceGuid = "0300AA", Bindings = new(pads.DefaultProfile.Bindings) { ["psx.circle"] = new() } });
+        adapter.ExportToRuntime(profile, pads);
+        var text = File.ReadAllText(file);
+        var ini = IniDocument.Parse(text);
+        Check(text.StartsWith("; mine\n") && ini.Get("mapping", "cross") == "x" && ini.Get("mapping", "circle") == "a" && ini.Get("mapping", "r3") == "rightstick" && ini.Get("mapping.0300aa", "circle") == "none" && ini.Get("mapping.0300other", "cross") == "y", "input.ini: " + text);
+        Check(File.ReadAllText(Path.Combine(folder, "settings.toml")).Contains("p1_deadzone = 9830\n") && ini.Get("controller", "deadzone") == "9830", "the deadzone is in both files");
+        var padStore = new ControllerConfigurationStore(adapter.ControllerConfigurationPath(profile));
+        padStore.Write(pads, padStore.Read().Revision);
+        pads.Profiles.RemoveAt(1);
+        adapter.ExportToRuntime(profile, pads);
+        Check(!File.ReadAllText(file).Contains("0300aa") && File.ReadAllText(file).Contains("[mapping.0300other]"), "a controller's own map goes away with its profile; others stay");
+        running = true;
+        Fails(() => adapter.ExportToRuntime(profile, pads), "changing buttons while the game runs");
+        running = false;
+    }
+
+    // ---- memory cards
+    {
+        var folder = NewGame("cards");
+        var adapter = Adapter(folder, "cards-data");
+        var context = new LauncherToolContext(profile, adapter.ReadSettings(profile).Values, null, null, default);
+        LauncherTool Tool(string id) => adapter.Tools.Single(tool => tool.Id == id);
+        var card = Path.Combine(folder, "saves", "card1.mcd");
+        Check(adapter.Tools.Count == 4 && Tool("card.1.import").Description.StartsWith("There is no card yet") && !(await Tool("card.1.export").RunForResultAsync(context))!.Succeeded, "no card yet");
+        Directory.CreateDirectory(Path.GetDirectoryName(card)!);
+        var old = PlayStationMemoryCard.Blank().ToBytes();
+        old[5 * 8192] = 7;   // something to recognise it by
+        File.WriteAllBytes(card, old);
+        Check(Tool("card.1.import").Description.StartsWith("The card is empty."), "an empty card");
+        var mine = CardWithSave();
+        var picked = Path.Combine(root, "other.gme");
+        var header = new byte[3904];
+        "123-456-STD"u8.CopyTo(header);
+        File.WriteAllBytes(picked, header.Concat(mine).ToArray());
+
+        FileQuestions.Open = (_, _, _, _) => Task.FromResult<string?>(null);
+        Check((await Tool("card.1.import").RunForResultAsync(context))!.Message == "Nothing was changed." && File.ReadAllBytes(card).SequenceEqual(old), "no answer changes nothing");
+        var wrong = Path.Combine(root, "wrong.mcr");
+        File.WriteAllText(wrong, "no card");
+        FileQuestions.Open = (_, _, _, _) => Task.FromResult<string?>(wrong);
+        Check(!(await Tool("card.1.import").RunForResultAsync(context))!.Succeeded && File.ReadAllBytes(card).SequenceEqual(old), "a file that is no card changes nothing");
+        FileQuestions.Open = (_, _, _, _) => Task.FromResult<string?>(picked);
+        var result = await Tool("card.1.import").RunForResultAsync(context);
+        Check(result!.Succeeded && result.Message.Contains("MADE UP SAVE (1 block)") && result.Message.Contains("1 block of 15 used") && File.ReadAllBytes(card).SequenceEqual(mine), "a card is put in place: " + result.Message);
+        using (var zip = ZipFile.OpenRead(Directory.GetFiles(adapter.BackupDirectory(profile), "manual-*.zip").Single()))
+        using (var stream = zip.Entries.Single(item => item.Name == "card1.mcd").Open())
+        {
+            var saved = new MemoryStream();
+            stream.CopyTo(saved);
+            Check(saved.ToArray().SequenceEqual(old), "the old card was backed up first");
+        }
+        var copy = Path.Combine(root, "copy.mcr");
+        FileQuestions.Save = (_, _, _, _, _) => Task.FromResult<string?>(copy);
+        Check((await Tool("card.1.export").RunForResultAsync(context))!.Succeeded && File.ReadAllBytes(copy).SequenceEqual(mine), "a copy is the plain card");
+        FileQuestions.Save = (_, _, _, _, _) => Task.FromResult<string?>(card);
+        Check(!(await Tool("card.1.export").RunForResultAsync(context))!.Succeeded, "never over the game's own card");
+        running = true;
+        try { await Tool("card.1.import").RunForResultAsync(context); Check(false, "a card is not changed while the game runs"); } catch (InvalidOperationException) { checks++; }
+        running = false;
+        File.WriteAllText(Path.Combine(folder, "settings.toml"), "[memcard]\ncard2 = \"elsewhere/two.mcd\"\n");
+        Check(adapter.SaveSources(profile).SequenceEqual(new[] { Path.Combine(folder, "saves"), Path.Combine(folder, "elsewhere", "two.mcd") }), "a card kept elsewhere is backed up too");
+    }
+
+    // ---- an update keeps everything the player made
+    {
+        var parent = Path.Combine(root, "installs");
+        var old = Path.Combine(parent, "breathoffire3-0.1.0");
+        void Fill(string folder, string version)
+        {
+            Directory.CreateDirectory(folder);
+            foreach (var name in new[] { GameProcess.ExeName, "Breath of Fire III Companion.exe", "game.toml" }) File.WriteAllText(Path.Combine(folder, name), name + " " + version);
+        }
+        Fill(old, "0.1.0");
+        var player = new Dictionary<string, string>
+        {
+            ["settings.toml"] = "settings_format = 2\n", ["bof3.ini"] = "[play]\nspeed = 2\n", ["input.ini"] = "[mapping]\ncross = b\n", ["keybinds.ini"] = "[player1]\ncross = J\n",
+            ["saves/card1.mcd"] = "card one", ["saves/card2.mcd"] = "card two", ["saves/openbios/state_1.pst"] = "a state",
+        };
+        foreach (var (name, text) in player)
+        {
+            var path = Path.Combine(old, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+        }
+        var release = Path.Combine(root, "release", "breathoffire3-0.2.0");
+        Fill(release, "0.2.0");
+        var adapter = Adapter(old, "update-data");
+        foreach (var system in new[] { "windows-x64", "linux-x64" })
+        {
+            var name = $"breathoffire3-0.2.0-{system}.zip";
+            var feed = JsonSerializer.Serialize(new[] { new { tag_name = "v0.2.0", name = "0.2.0", body = "", draft = false, prerelease = false, html_url = "https://github.com/rages4calm/BreathOfFire3PSXRecomp/releases/tag/v0.2.0",
+                assets = new[] { new { name, size = 1000, browser_download_url = $"https://github.com/rages4calm/BreathOfFire3PSXRecomp/releases/download/v0.2.0/{name}", state = "uploaded" } } } });
+            Check(UpdateFeed.PickLatest(feed, adapter.UpdateSource, system)?.Version.ToString() == "0.2.0", "a release is found by its zip name: " + name);
+        }
+        const string Asset = "breathoffire3-0.2.0-windows-x64.zip";
+        var zip = Path.Combine(root, Asset);
+        ZipFile.CreateFromDirectory(Path.Combine(root, "release"), zip);
+        var update = new UpdateRelease(SemanticVersion.Parse("0.2.0"), "v0.2.0", "0.2.0", "", new UpdateAsset(Asset, new Uri(zip), new FileInfo(zip).Length, null), null, null, false);
+        var next = UpdateInstaller.Install(new InstallAt(adapter, old, "0.1.0", Path.Combine(root, "update-data")), update, zip, Path.Combine(parent, ".companion-update-test"), new UpdateInstallOptions { ShortcutDirectories = Array.Empty<string>() }).NewDirectory;
+        Check(next != old && File.ReadAllText(Path.Combine(next, GameProcess.ExeName)).EndsWith("0.2.0"), "the new game is in place: " + next);
+        foreach (var (name, text) in player) Check(File.ReadAllText(Path.Combine(next, name)) == text, "survives an update: " + name);
+        Check(GameAdapter.FindGameFolder(null, old, next) == next, "the new launcher runs the new game");
+    }
+
+    // ---- the colours can be read
+    {
+        static double Light(string hex) => new[] { (1, 0.2126), (3, 0.7152), (5, 0.0722) }.Sum(part =>
+        {
+            var c = Convert.ToInt32(hex.Substring(part.Item1, 2), 16) / 255.0;
+            return part.Item2 * (c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4));
+        });
+        static double Contrast(string a, string b) { var (x, y) = (Light(a), Light(b)); return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05); }
+        var theme = GameAdapter.Theme;
+        foreach (var ground in new[] { theme.Background, theme.Surface })
+            foreach (var ink in new[] { theme.Text, theme.Muted, theme.Accent })
+                Check(Contrast(ground, ink) >= 4.5, $"{ink} on {ground}: {Contrast(ground, ink):0.0}");
+    }
+    Console.WriteLine($"All {checks} checks passed.");
+    return 0;
+}
+catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+
+static byte[] CardWithSave()
+{
+    var card = PlayStationMemoryCard.Blank().ToBytes();
+    var entry = card.AsSpan(128, 128);
+    entry[0] = 0x51;
+    entry[5] = 0x20;   // 8192 bytes
+    (entry[8], entry[9]) = (0xff, 0xff);
+    "BASLUS-00422MADEUP"u8.CopyTo(entry[10..]);
+    byte sum = 0;
+    foreach (var value in entry[..127]) sum ^= value;
+    entry[127] = sum;
+    "SC"u8.CopyTo(card.AsSpan(8192));
+    "MADE UP SAVE"u8.CopyTo(card.AsSpan(8192 + 4));
+    return card;
+}
+
+/// <summary>The adapter as the updater sees it, installed somewhere else.</summary>
+sealed class InstallAt(GameAdapter game, string folder, string version, string data) : IUpdatableGame
+{
+    public UpdateSource UpdateSource => game.UpdateSource;
+    public string UpdateDataDirectory => data;
+    public string CurrentVersion => version;
+    public string InstallDirectory => folder;
+}

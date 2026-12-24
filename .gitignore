@@ -71,6 +71,7 @@ retroachievements.token
 /config.ini
 /input.ini
 /bios.cfg
+/bof3.ini
 
 __pycache__/
 *.pyc

@@ -1,0 +1,166 @@
+using System.Globalization;
+using System.Text.Json;
+using Companion.Launcher.Core;
+using Companion.Launcher.Input;
+
+/// <summary>A planned write to one game file: its bytes as read, their revision, and the new bytes.</summary>
+public sealed record FileEdit(string Path, byte[]? Original, string Revision, byte[] Updated);
+
+/// <summary>
+/// The game's own files beside its program: settings.toml (the toolkit's), bof3.ini (this game's) and keybinds.ini (the
+/// keyboard). Comments, order and keys the launcher does not know stay as they are.
+/// </summary>
+public static class NativeConfig
+{
+    public const string SettingsFile = "settings.toml", GameFile = "bof3.ini", KeysFile = "keybinds.ini", PadFile = "input.ini";
+    public const string KeysPage = "Keyboard", KeyPrefix = "keys.", KeysSection = "player1";
+    private const string FormatKey = "settings_format";
+    private const long Format = 2;   // without it the game takes video.fast_boot for an old leftover and ignores it
+
+    /// <summary>The buttons of the first, digital PlayStation pad: that is what the game reads.</summary>
+    private static readonly (string Key, string Label, string Default)[] Keys =
+    {
+        ("up", "Up", "Up"), ("down", "Down", "Down"), ("left", "Left", "Left"), ("right", "Right", "Right"),
+        ("cross", "✕ Cross", "X"), ("circle", "○ Circle", "S"), ("square", "□ Square", "Z"), ("triangle", "△ Triangle", "A"),
+        ("l1", "L1", "Q"), ("r1", "R1", "W"), ("l2", "L2", "E"), ("r2", "R2", "R"), ("start", "Start", "Return"), ("select", "Select", "Right Shift"),
+    };
+    public static IEnumerable<OptionDefinition> KeyRows() => Keys.Select(key => OptionDefinition.KeyBinding(KeyPrefix + key.Key, KeysPage, key.Label, key.Default));
+
+    /// <summary>What was read: the rows' values, notes for rows whose file says more than the row can, and a revision of all files.</summary>
+    public sealed record Reading(Dictionary<string, JsonElement> Values, Dictionary<string, string> Notes, string Revision);
+
+    private static (byte[]? Bytes, string Revision) Load(string folder, string name) => new NativeFileStore(Path.Combine(folder, name)).Read();
+    private static (string Section, string Key) Split(string id, bool first) { var dot = first ? id.IndexOf('.') : id.LastIndexOf('.'); return (id[..dot], id[(dot + 1)..]); }
+
+    private static TomlDocument Toml(byte[]? bytes)
+    {
+        try { return bytes is null ? TomlDocument.Parse("") : TomlDocument.FromBytes(bytes); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"{SettingsFile}: {error.Message}"); }
+    }
+
+    private static string? InFile(GameOptions.Entry entry, TomlDocument settings, IniDocument game)
+    {
+        var (section, key) = Split(entry.Id, first: entry.Store == GameOptions.Store.Game);
+        if (entry.Store == GameOptions.Store.Game) return game.Get(section, key)?.Trim();
+        // A value of the wrong type is one the game ignores.
+        return settings.Get(section, key) is { } value && value.Kind switch
+        {
+            TomlKind.Boolean => entry.IsSwitch, TomlKind.String => !entry.IsSwitch && !entry.Number, TomlKind.Integer or TomlKind.Float => entry.Number, _ => false,
+        } ? value.Text : null;
+    }
+
+    public static Reading Read(string folder, GameOptions options)
+    {
+        var (settingsBytes, settingsRevision) = Load(folder, SettingsFile);
+        var (gameBytes, gameRevision) = Load(folder, GameFile);
+        var (keyBytes, keyRevision) = Load(folder, KeysFile);
+        var settings = Toml(settingsBytes);
+        var game = gameBytes is null ? IniDocument.Parse("") : IniDocument.FromBytes(gameBytes);
+        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var notes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in options.All)
+            values[entry.Id] = (InFile(entry, settings, game) is { } text ? GameOptions.ValueOf(entry, text) : null) ?? entry.Row.DefaultValue.Clone();
+        var keys = keyBytes is null ? null : IniDocument.FromBytes(keyBytes);
+        foreach (var key in Keys)
+        {
+            var (now, second) = KeyIn(keys, key.Key);
+            var shown = now is null ? key.Default : KeyNames.Normalize(now, chords: false);
+            values[KeyPrefix + key.Key] = OptionValue.From(shown ?? KeyNames.None);
+            var also = new[] { shown is null ? now : null, second }.Where(name => name is not null).ToArray();
+            if (also.Length > 0) notes[KeyPrefix + key.Key] = $"Also {string.Join(" and ", also)}, set in {KeysFile}.";
+        }
+        return new(values, notes, string.Join('|', settingsRevision, gameRevision, keyRevision));
+    }
+
+    private static (string? First, string? Second) KeyIn(IniDocument? keys, string key)
+    {
+        if (keys?.Get(KeysSection, key) is not { } text) return (null, null);
+        var parts = text.Split(',', 2, StringSplitOptions.TrimEntries);
+        return (parts[0], parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null);
+    }
+
+    public static IEnumerable<string> Problems(IReadOnlyDictionary<string, JsonElement> values) =>
+        // The file separates two keys with a comma.
+        Keys.Where(key => values.TryGetValue(KeyPrefix + key.Key, out var value) && value.GetString() == ",").Select(key => $"{key.Label}: the comma key cannot be used here.");
+
+    /// <summary>
+    /// The edits that make the files say <paramref name="after"/>. Every option is written, also the ones at their default,
+    /// because the toolkit's own defaults are not this game's. <c>Changed</c>: the player changed something, not only filled in.
+    /// </summary>
+    public static (IReadOnlyList<FileEdit> Edits, bool Changed) Plan(string folder, GameOptions options, IReadOnlyDictionary<string, JsonElement> before, IReadOnlyDictionary<string, JsonElement> after)
+    {
+        var edits = new List<FileEdit>();
+        var changed = false;
+        bool Differs(string id) => before[id].GetRawText() != after[id].GetRawText();
+        void Add(string name, byte[]? old, string revision, byte[] updated)
+        {
+            if (old is null ? updated.Length > 0 : !old.AsSpan().SequenceEqual(updated)) edits.Add(new(Path.Combine(folder, name), old, revision, updated));
+        }
+
+        var (settingsBytes, settingsRevision) = Load(folder, SettingsFile);
+        var (gameBytes, gameRevision) = Load(folder, GameFile);
+        var settings = Toml(settingsBytes);
+        var game = gameBytes is null ? IniDocument.Parse("") : IniDocument.FromBytes(gameBytes);
+        if (!(settings.Get("", FormatKey) is { Kind: TomlKind.Integer } format && long.TryParse(format.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var version) && version >= Format))
+            settings.Set("", FormatKey, TomlValue.Of(Format));
+        foreach (var entry in options.All)
+        {
+            changed |= Differs(entry.Id);
+            var text = GameOptions.TextOf(after[entry.Id]);
+            // What already means the same stays as it is written.
+            if (InFile(entry, settings, game) is { } now && GameOptions.ValueOf(entry, now) is { } same && GameOptions.TextOf(same) == text) continue;
+            var own = entry.Store == GameOptions.Store.Game;
+            var (section, key) = Split(entry.Id, own);
+            if (own) game.Set(section, key, text);
+            else if (text.Length == 0) settings.Remove(section, key);
+            else settings.Set(section, key, entry.IsSwitch ? TomlValue.Of(text == "true") : !entry.Number ? TomlValue.Of(text) : Number(entry, text));
+        }
+        Add(SettingsFile, settingsBytes, settingsRevision, settings.ToBytes());
+        if (options.All.Any(entry => entry.Store == GameOptions.Store.Game)) Add(GameFile, gameBytes, gameRevision, game.ToBytes());
+
+        if (Keys.Any(key => Differs(KeyPrefix + key.Key)))
+        {
+            changed = true;
+            var (bytes, revision) = Load(folder, KeysFile);
+            // A new file needs only what is not the default: the game knows the rest.
+            var keys = bytes is null ? IniDocument.Parse($"# The keyboard. \"None\" is no key; a second key goes after a comma.\n[{KeysSection}]\n") : IniDocument.FromBytes(bytes);
+            foreach (var key in Keys.Where(key => Differs(KeyPrefix + key.Key)))
+                keys.Set(KeysSection, key.Key, after[KeyPrefix + key.Key].GetString() + (KeyIn(keys, key.Key).Second is { } second ? ", " + second : ""));
+            Add(KeysFile, bytes, revision, keys.ToBytes());
+        }
+        return (edits, changed);
+    }
+
+    private static TomlValue Number(GameOptions.Entry entry, string text)
+    {
+        var number = double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
+        return !entry.Fraction && number == Math.Floor(number) ? TomlValue.Of((long)number) : TomlValue.Of(number);
+    }
+
+    // ---------------------------------------------------------------- the stick deadzone and the memory cards, also in settings.toml
+
+    /// <summary>The player's own deadzone goes over the one in input.ini.</summary>
+    public static double Deadzone(string folder) =>
+        Toml(Load(folder, SettingsFile).Bytes) is var settings && (settings.Get("controller", "p1_deadzone") ?? settings.Get("controller", "deadzone")) is { Kind: TomlKind.Integer } value
+            && long.TryParse(value.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var raw) ? PsxRecompInput.FromRaw(raw) : 0.10;
+
+    public static FileEdit? PlanDeadzone(string folder, double deadzone)
+    {
+        var (bytes, revision) = Load(folder, SettingsFile);
+        if (Math.Abs(Deadzone(folder) - deadzone) < 0.005) return null;
+        var settings = Toml(bytes);
+        if (settings.Get("", FormatKey) is null) settings.Set("", FormatKey, TomlValue.Of(Format));
+        settings.Set("controller", "p1_deadzone", TomlValue.Of(PsxRecompInput.ToRaw(deadzone)));
+        return new(Path.Combine(folder, SettingsFile), bytes, revision, settings.ToBytes());
+    }
+
+    /// <summary>The file of memory card 1 or 2: saves/card1.mcd, unless settings.toml names another.</summary>
+    public static string CardPath(string folder, int card)
+    {
+        TomlDocument settings;
+        try { settings = Toml(Load(folder, SettingsFile).Bytes); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { settings = TomlDocument.Parse(""); }
+        string? Named(string key) => settings.Get("memcard", key) is { Kind: TomlKind.String, Text.Length: > 0 } value ? value.Text : null;
+        return Path.GetFullPath(Path.Combine(folder, Named("card" + card) ?? Path.Combine(Named("dir") ?? "saves", $"card{card}.mcd")));
+    }
+}

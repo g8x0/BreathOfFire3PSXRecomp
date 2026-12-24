@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0-windows7.0": {
+      "Companion.Launcher.Core": {
+        "type": "Direct",
+        "requested": "[0.21.0, 0.21.0]",
+        "resolved": "0.21.0",
+        "contentHash": "4mSJA8P7UX1yr+VxyapTs/p4ZtnMTKsWqyGoG7htIA/yRWxsQtnvR6cWBOJ3rKSyB1RYK+PCUOJ7IrZuNePT6Q=="
+      },
+      "Companion.Launcher.Input": {
+        "type": "Direct",
+        "requested": "[0.21.0, 0.21.0]",
+        "resolved": "0.21.0",
+        "contentHash": "UwMvh+Bo8oj2cDk1qE8oEgHMfOwLDKCKpD77C7KUg7njGpi/ivJ7oMww82Q8qE1TvNP+0b+DFPDl6rbKwMXSww==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.21.0"
+        }
+      },
+      "Companion.Launcher.Updates": {
+        "type": "Direct",
+        "requested": "[0.21.0, 0.21.0]",
+        "resolved": "0.21.0",
+        "contentHash": "bIbeJt7wf8ZYNtuKnX2e4B+id7obrBB1WEfu5xWu6BzMQ3ECLgBhePkDL/whX3g8mUDjqzK/ROCUN/NTjo0EDA=="
+      },
+      "Companion.Launcher.Windows": {
+        "type": "Direct",
+        "requested": "[0.21.0, 0.21.0]",
+        "resolved": "0.21.0",
+        "contentHash": "vC7dvMmPNGBHH1Z21cdyrPW8VjSw21xGYrN25drztV5472wFyUMizIR+OhGxlzwIPlW0mr79ezOgWcsfINH8xQ==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.21.0",
+          "Companion.Launcher.Input": "0.21.0",
+          "Companion.Launcher.Languages": "0.21.0",
+          "Companion.Launcher.Music": "0.21.0",
+          "Companion.Launcher.RetroAchievements": "0.21.0",
+          "Companion.Launcher.Updates": "0.21.0"
+        }
+      },
+      "Companion.Launcher.Languages": {
+        "type": "Transitive",
+        "resolved": "0.21.0",
+        "contentHash": "SXjwveBIVJsKsW+B091moapsKF4Cie+xhAcq4CYX/oXo1jgpnJaTFenwJg0s/U5L2dyIxxH7T+AoiGyMO31iIQ==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.21.0"
+        }
+      },
+      "Companion.Launcher.Music": {
+        "type": "Transitive",
+        "resolved": "0.21.0",
+        "contentHash": "SiOuZpbcdgaAoC/d3sal992oBDZlnucEPCreCa/utPtsXChG9AEoqHP2TiE2PkmSo+gapcpTUqaq3B362X4rVg==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.21.0"
+        }
+      },
+      "Companion.Launcher.RetroAchievements": {
+        "type": "Transitive",
+        "resolved": "0.21.0",
+        "contentHash": "Ljuf+CO0nUJTDNXXGifu6EYoO71DBjB795P8LZ768Va9GAGJ3EvQKcoGNB3s6Wl4NqcGarKEauEsApehR8n6bA==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.21.0"
+        }
+      }
+    }
+  }
+}

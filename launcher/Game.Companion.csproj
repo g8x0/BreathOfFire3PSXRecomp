@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Version>$([System.IO.File]::ReadAllText($(MSBuildProjectDirectory)/../VERSION).Trim())</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Breath of Fire III Companion</AssemblyName>
+    <RootNamespace>BreathOfFire3.Companion</RootNamespace>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- Puts the win-x64 graph in packages.lock.json, so `dotnet publish -r win-x64` also restores in locked mode. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <!-- No path of the PC it was built on in the program. -->
+    <DebugType Condition="'$(Configuration)'=='Release'">none</DebugType>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))=/src</PathMap>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Companion.Launcher.Core" Version="[0.21.0]" />
+    <PackageReference Include="Companion.Launcher.Windows" Version="[0.21.0]" />
+    <PackageReference Include="Companion.Launcher.Input" Version="[0.21.0]" />
+    <PackageReference Include="Companion.Launcher.Updates" Version="[0.21.0]" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**;desktop/**" />
+    <EmbeddedResource Include="../options/options.json" LogicalName="options.json" />
+    <EmbeddedResource Include="../game.toml" LogicalName="game.toml" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,349 @@
+using System.Text.Json;
+using Companion.Launcher.Core;
+using Companion.Launcher.Input;
+using Companion.Launcher.Updates;
+
+/// <summary>
+/// Breath of Fire III on the Companion launcher. The launcher's own choices (disc, game folder) are kept in its
+/// settings.json; everything else is the game's own files in the game folder, read fresh each time (NativeConfig).
+/// The option pages come from options/options.json (GameOptions).
+/// </summary>
+public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareGame, IGameSaves, IUpdatableGame, IGameDiagnostics,
+    IGameTools, IGamePresets, IGameVersion, IOptionAvailability, IBackgroundCheck
+{
+    public const string GameId = "breath-of-fire-3";
+    public const string FolderId = "game.folder", DiscId = "disc.path";
+    private const string DiscPage = "Disc";
+    public static readonly ProfileDescriptor Original = new("original", "USA", "original");
+    private static readonly string[] LauncherKeys = { FolderId, DiscId };
+
+    /// <summary>A quiet dark green with a sea-glass accent. No art: the game's own is not the launcher's to ship.</summary>
+    public static readonly LauncherTheme Theme = new("#101614", "#1A2320", "#7FB8A4", "#EDF2EF", "#9FAEA8") { Kicker = "PlayStation · Recompiled" };
+
+    private readonly GameOptions options;
+    private readonly DiscCheck disc;
+
+    /// <summary>The repository's VERSION, which every host project is built with.</summary>
+    public string DisplayVersion { get; } = typeof(GameAdapter).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "";
+
+    /// <summary>The game folder the launcher opened on.</summary>
+    public string StartupFolder { get; }
+
+    /// <param name="dataRoot">Where the launcher keeps its own files. Default: COMPANION_DATA_ROOT, else the shared Companion folder.</param>
+    /// <param name="gameFolder">The game folder to use instead of the saved one (the --game argument).</param>
+    public GameAdapter(string? dataRoot = null, string? gameFolder = null) : this(Prepare(dataRoot, gameFolder), GameOptions.Load(), GameOptions.Resource("game.toml")) { }
+
+    internal GameAdapter((string Root, string Folder) startup, GameOptions options, string gameToml)
+        : base(BuildDefinition(startup.Folder, options), new[] { Original }, startup.Root)
+    {
+        StartupFolder = startup.Folder;
+        this.options = options;
+        disc = new(gameToml, new FileHashCache(Path.Combine(DataRoot, GameId, "disc-hashes.json")));
+    }
+
+    internal static (string, string) Prepare(string? dataRoot, string? gameFolder)
+    {
+        var root = Path.GetFullPath(dataRoot ?? Environment.GetEnvironmentVariable("COMPANION_DATA_ROOT") ?? CompanionDataPaths.DesktopRoot());
+        string? saved = null;
+        try { saved = Text(new JsonSettingsStore(Path.Combine(Identity.ProfileDirectory(root, GameId, Original), "settings.json")).Read().Values, FolderId); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { }
+        return (root, FindGameFolder(gameFolder, saved));
+    }
+
+    /// <summary>The --game folder if given; else the folder this launcher sits in, or one above it, that holds the game;
+    /// else the saved one. The launcher's own copy comes first so that after an update (a new version folder beside the
+    /// old one) it runs the new game, not the copy it was pointed at before.</summary>
+    public static string FindGameFolder(string? requested, string? saved, string? launcherFolder = null)
+    {
+        if (!string.IsNullOrWhiteSpace(requested)) return Path.GetFullPath(requested);
+        for (var directory = new DirectoryInfo(launcherFolder ?? AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (HoldsGame(directory.FullName)) return directory.FullName;
+        return saved is { Length: > 0 } && Path.IsPathFullyQualified(saved) ? saved : "";
+    }
+
+    public static bool HoldsGame(string? folder) =>
+        folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && File.Exists(Path.Combine(folder, GameProcess.ExeName));
+    private static bool Usable(string? folder) => folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
+
+    private static GameDefinition BuildDefinition(string folder, GameOptions options)
+    {
+        var rows = new List<OptionDefinition>
+        {
+            OptionDefinition.FilePath(DiscId, DiscPage, "Your disc", "", PathPicker.File("PlayStation discs", "cue", "bin", "chd"),
+                "Breath of Fire III (USA). It is only read, never changed."),
+            OptionDefinition.FolderPath(FolderId, DiscPage, "Game folder", folder, "The folder holding the game. Normally already set."),
+        };
+        rows.AddRange(options.All.Select(entry => entry.Row));
+        rows.AddRange(NativeConfig.KeyRows());
+        var intros = new Dictionary<string, string>(options.Intros, StringComparer.Ordinal)
+        {
+            [DiscPage] = "The game needs your own PlayStation disc as a file: a .cue with its .bin files, or a .chd.",
+            [NativeConfig.KeysPage] = "The keys that stand in for the PlayStation buttons. A controller has its own page.",
+        };
+        return new(GameId, "Breath of Fire\u00A0III", "PlayStation recomp port · USA", rows, Branding: Theme) { SectionIntros = intros };
+    }
+
+    /// <summary>Every id and value here must be in options.json; the tests check it.</summary>
+    internal static readonly IReadOnlyDictionary<string, JsonElement> EnhancedValues = new Dictionary<string, JsonElement>
+    {
+        ["video.internal_resolution"] = OptionValue.From("4x"), ["video.antialiasing_mode"] = OptionValue.From("fxaa"),
+        ["video.geometry_correction"] = OptionValue.From(true), ["video.perspective_texturing"] = OptionValue.From(true),
+    };
+    public IReadOnlyList<OptionPreset> Presets => new[]
+    {
+        new OptionPreset("original", "Original", "Every option as shipped: the game looks and sounds like the PlayStation. Keys and controllers stay as they are.",
+            options.All.ToDictionary(entry => entry.Id, entry => entry.Row.DefaultValue)),
+        new OptionPreset("enhanced", "Enhanced", "A sharper 3D world with smooth edges, that does not wobble or bend. Everything else stays as you set it.", EnhancedValues),
+    };
+
+    // ---------------------------------------------------------------- settings
+
+    private string? readProblem;
+    private IReadOnlyDictionary<string, string> notes = new Dictionary<string, string>();
+
+    public override SettingsSnapshot ReadSettings(ProfileDescriptor profile)
+    {
+        var stored = base.ReadSettings(profile);
+        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var folder = Text(stored.Values, FolderId) ?? StartupFolder;
+        // A launcher inside a game folder runs that copy, also after an update or a move.
+        if (HoldsGame(StartupFolder) && !HoldsGame(folder)) folder = StartupFolder;
+        values[FolderId] = OptionValue.From(folder);
+        values[DiscId] = OptionValue.From(Text(stored.Values, DiscId) ?? "");
+        var native = "none";
+        readProblem = null;
+        notes = new Dictionary<string, string>();
+        if (Usable(folder))
+            try
+            {
+                var read = NativeConfig.Read(folder, options);
+                foreach (var pair in read.Values) values[pair.Key] = pair.Value;
+                (notes, native) = (read.Notes, read.Revision);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.DecoderFallbackException)
+            {
+                readProblem = "The game's settings cannot be read, so they are shown at their defaults. " + error.Message;
+                native = "unreadable";
+            }
+        foreach (var option in Definition.Options) values.TryAdd(option.Id, option.DefaultValue.Clone());
+        return new(values, stored.Revision + "|" + folder + "|" + native);
+    }
+
+    public override IReadOnlyList<string> ValidateCustom(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        var errors = new List<string>(NativeConfig.Problems(values));
+        if (!Path.IsPathFullyQualified(Text(values, FolderId) ?? "")) errors.Add($"Game folder: enter the full path of the folder holding {GameProcess.ExeName}.");
+        if (Text(values, DiscId) is { Length: > 0 } path && !Path.IsPathFullyQualified(path)) errors.Add("Your disc: enter the full path of the .cue, .bin or .chd file.");
+        return errors;
+    }
+
+    public override void ApplySettings(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values, string expectedRevision)
+    {
+        var errors = OptionValidation.Validate(Definition, values).Concat(ValidateCustom(profile, values)).ToArray();
+        if (errors.Length > 0) throw new SettingsValidationException(errors);
+        Directory.CreateDirectory(ProfileDirectory(profile));
+        using var gate = new FileStream(Path.Combine(ProfileDirectory(profile), "game-files.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var current = ReadSettings(profile);
+        if (current.Revision != expectedRevision) throw new SettingsConflictException();
+
+        // The launcher's own file: its two keys, plus anything else a newer launcher saved there.
+        var stored = base.ReadSettings(profile);
+        var json = stored.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
+        foreach (var key in LauncherKeys)
+            // A value never chosen stays unsaved, so it keeps following the game folder.
+            if (!Same(values[key], current.Values[key])) json[key] = values[key].Clone();
+        var jsonChanged = json.Count != stored.Values.Count || json.Any(pair => !Same(stored.Values[pair.Key], pair.Value));
+        void WriteJson() { if (jsonChanged) Store(profile).Write(json, stored.Revision); }
+
+        var folder = Text(values, FolderId)!;
+        // A different game folder: save the choice only. Its own settings are read from it next, not overwritten with these.
+        if (!SamePath(folder, Text(current.Values, FolderId))) { WriteJson(); return; }
+        var (edits, changed) = readProblem is not null || !Usable(folder) ? (Array.Empty<FileEdit>(), values.Any(pair => !LauncherKeys.Contains(pair.Key) && !Same(pair.Value, current.Values[pair.Key])))
+            : NativeConfig.Plan(folder, options, current.Values, values);
+        if (changed) RequireWritable(folder, "changing its settings here");
+        // Only filling in defaults can wait: choosing a disc works while the game runs.
+        else if (!HoldsGame(folder) || GameProcess.IsRunning(folder)) edits = Array.Empty<FileEdit>();
+        Commit(edits, WriteJson);
+    }
+
+    private void RequireWritable(string folder, string doing)
+    {
+        if (!HoldsGame(folder)) throw new InvalidOperationException($"There is no {GameProcess.ExeName} in {(folder.Length == 0 ? "the game folder" : folder)}. Set the Game folder on the Disc page first.");
+        if (readProblem is not null) throw new InvalidOperationException(readProblem);
+        if (GameProcess.IsRunning(folder)) throw new InvalidOperationException($"Close the game before {doing}. The game saves its own files when it closes, which would undo this.");
+    }
+
+    /// <summary>Writes every file, then <paramref name="last"/>. If any step fails, the files already written are put back.</summary>
+    internal static void Commit(IReadOnlyList<FileEdit> edits, Action last)
+    {
+        var done = new List<(FileEdit Edit, string Revision)>();
+        try
+        {
+            foreach (var edit in edits)
+            {
+                new NativeFileStore(edit.Path).Write(edit.Updated, edit.Revision);
+                done.Add((edit, NativeFileStore.Revision(edit.Updated)));
+            }
+            last();
+        }
+        catch
+        {
+            foreach (var (edit, revision) in Enumerable.Reverse(done))
+                try
+                {
+                    if (edit.Original is not null) new NativeFileStore(edit.Path).Write(edit.Original, revision);
+                    else if (File.Exists(edit.Path) && NativeFileStore.Revision(File.ReadAllBytes(edit.Path)) == revision) File.Delete(edit.Path);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    public OptionAvailability CheckOptions(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        var answer = new OptionAvailability();
+        foreach (var entry in options.All)
+            if (options.Reason(entry, values) is { } reason) answer.Disable(entry.Id, reason);
+        foreach (var (id, note) in notes) answer.Note(id, note);
+        if (Text(values, DiscId) is { Length: > 0 } path) answer.Note(DiscId, disc.Look(path).Message);
+        return answer;
+    }
+
+    // ---------------------------------------------------------------- the disc and starting
+
+    public string? PendingCheck(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        if (disc.Look(Text(values, DiscId)) is not { Kind: DiscCheck.Kind.NotChecked, Track: { } track }) return null;
+        var file = new FileInfo(track.FilePath);
+        return $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}|{track.Offset}";
+    }
+
+    public async Task RunCheckAsync(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values, IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (disc.Look(Text(values, DiscId)).Track is not { } track) return;
+        await disc.CheckAsync(track, progress is null ? null : new Forward(progress), cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed class Forward(IProgress<OperationProgress> to) : IProgress<double>
+    {
+        public void Report(double part) => to.Report(new("Checking your disc…", part));
+    }
+
+    public override Readiness CheckReady(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        var verdict = disc.Look(Text(values, DiscId));
+        if (!HoldsGame(Text(values, FolderId))) return new(false, "Choose the game folder to begin.") { Choose = verdict.Playable ? new[] { FolderId } : new[] { FolderId, DiscId } };
+        if (!verdict.Playable) return new(false, verdict.Message) { Choose = verdict.Kind == DiscCheck.Kind.NotChecked ? Array.Empty<string>() : new[] { DiscId } };
+        return new(true, readProblem is null ? verdict.Message : verdict.Message + " " + readProblem);
+    }
+
+    public override LaunchPlan BuildLaunchPlan(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values, bool resume)
+    {
+        if (resume) throw new NotSupportedException("This game has no resume.");
+        var ready = CheckReady(profile, values);
+        if (!ready.Ready) throw new InvalidOperationException(ready.Summary);
+        var folder = Text(values, FolderId)!;
+        return new(Path.Combine(folder, GameProcess.ExeName), folder, new[] { "--no-launcher", "--disc", disc.Look(Text(values, DiscId)).Mount! });
+    }
+
+    /// <summary>The game folder in the saved launcher settings (a new one is used once it is saved).</summary>
+    public string CurrentFolder(ProfileDescriptor profile)
+    {
+        try
+        {
+            var folder = Text(base.ReadSettings(profile).Values, FolderId) ?? StartupFolder;
+            return HoldsGame(StartupFolder) && !HoldsGame(folder) ? StartupFolder : folder;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { return StartupFolder; }
+    }
+
+    private static string? Text(IReadOnlyDictionary<string, JsonElement> values, string key) =>
+        values.TryGetValue(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    private static bool Same(JsonElement a, JsonElement b) => a.GetRawText() == b.GetRawText();
+
+    public static bool SamePath(string? a, string? b)
+    {
+        if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return string.IsNullOrEmpty(a) && string.IsNullOrEmpty(b);
+        try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+    }
+
+    // ---------------------------------------------------------------- updates: GitHub releases of this repository, one zip per platform
+
+    public UpdateSource UpdateSource { get; } = new("rages4calm", "BreathOfFire3PSXRecomp",
+        new Dictionary<string, string> { ["windows-x64"] = "breathoffire3-{version}-windows-x64.zip", ["linux-x64"] = "breathoffire3-{version}-linux-x64.zip" },
+        OperatingSystem.IsWindows() ? "Breath of Fire III Companion.exe" : "Breath of Fire III Companion");
+    public string UpdateDataDirectory => Path.Combine(DataRoot, GameId);
+    // No MigrateInstall hook: files the old package did not ship (settings.toml, bof3.ini, input.ini, keybinds.ini, saves\ ...)
+    // are carried to the new version by the library. The release must not ship any file players change.
+
+    // ---------------------------------------------------------------- controllers (input.ini)
+
+    private const string PadPrefix = "psx.";
+    public IReadOnlyList<InputActionDefinition> InputActions { get; } = PsxRecompInput.Actions(PadPrefix, rightStick: false, stickPresses: false);
+    public string ControllerConfigurationPath(ProfileDescriptor profile) => Path.Combine(DataRoot, GameId, "controllers.json");
+    public IEnumerable<string> Sdl3SearchDirectories => Usable(StartupFolder) ? new[] { StartupFolder } : Array.Empty<string>();
+    /// <summary>One stick deadzone; button maps can differ per controller.</summary>
+    public ControllerRuntimeFeatures RuntimeFeatures => new(Vibration: false, StickShaping: true, PerDeviceProfiles: true) { OneDeadzone = true };
+
+    /// <summary>Starts from the game's own map and deadzone, so the first look matches what the game does now.</summary>
+    public ControllerConfiguration? ImportExisting(ProfileDescriptor profile)
+    {
+        var folder = CurrentFolder(profile);
+        if (!Usable(folder)) return null;
+        try
+        {
+            var (document, _) = new NativeFileStore(Path.Combine(folder, NativeConfig.PadFile)).ReadIni();
+            var configuration = ControllerConfiguration.CreateDefault(InputActions);
+            if (document is not null)
+                foreach (var (id, bindings) in PsxRecompInput.Read(document, InputActions, PadPrefix)) configuration.DefaultProfile.Bindings[id] = bindings;
+            var index = configuration.Profiles.IndexOf(configuration.DefaultProfile);
+            var stick = configuration.DefaultProfile.LeftStick with { InnerDeadzone = NativeConfig.Deadzone(folder) };
+            configuration.Profiles[index] = configuration.DefaultProfile with { LeftStick = stick, RightStick = stick };
+            return configuration;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or System.Text.DecoderFallbackException or InvalidDataException) { return null; }
+    }
+
+    /// <summary>Writes the button map into input.ini, and the deadzone there and in settings.toml, whose value goes first.</summary>
+    public void ExportToRuntime(ProfileDescriptor profile, ControllerConfiguration configuration)
+    {
+        var folder = CurrentFolder(profile);
+        RequireWritable(folder, "changing controller buttons here");
+        var path = Path.Combine(folder, NativeConfig.PadFile);
+        var (bytes, revision) = new NativeFileStore(path).Read();
+        var document = bytes is null ? PsxRecompInput.Default() : IniDocument.FromBytes(bytes);
+        PsxRecompInput.Write(document, configuration.DefaultProfile, InputActions, PadPrefix);
+        var own = configuration.Profiles.Where(entry => entry.DeviceGuid is { Length: > 0 }).ToList();
+        foreach (var pad in own) PsxRecompInput.Write(document, pad, InputActions, PadPrefix, pad.DeviceGuid);
+        // A controller whose own map was removed here goes back to the shared one. Sections the launcher did not write stay.
+        try
+        {
+            var before = new ControllerConfigurationStore(ControllerConfigurationPath(profile)).Read().Configuration;
+            foreach (var gone in before?.Profiles.Where(entry => entry.DeviceGuid is { Length: > 0 } guid && own.All(pad => !guid.Equals(pad.DeviceGuid, StringComparison.OrdinalIgnoreCase))) ?? Array.Empty<ControllerProfile>())
+                document.RemoveSection(PsxRecompInput.DeviceSection(gone.DeviceGuid!));
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or JsonException) { }
+        var deadzone = configuration.DefaultProfile.LeftStick.InnerDeadzone;
+        if (Math.Abs(PsxRecompInput.ReadDeadzone(document) - deadzone) >= 0.005) document.Set(PsxRecompInput.ControllerSection, "deadzone", PsxRecompInput.ToRaw(deadzone).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var edits = new List<FileEdit>();
+        var updated = document.ToBytes();
+        if (bytes is null || !bytes.AsSpan().SequenceEqual(updated)) edits.Add(new(path, bytes, revision, updated));
+        if (NativeConfig.PlanDeadzone(folder, deadzone) is { } edit) edits.Add(edit);
+        Commit(edits, () => { });
+    }
+
+    // ---------------------------------------------------------------- saves
+
+    /// <summary>saves\ beside the game holds the memory cards and the save states; a card settings.toml puts elsewhere is added.</summary>
+    public IReadOnlyList<string> SaveSources(ProfileDescriptor profile)
+    {
+        var folder = CurrentFolder(profile);
+        if (!Usable(folder)) return Array.Empty<string>();
+        var saves = Path.Combine(folder, "saves");
+        return new[] { 1, 2 }.Select(card => NativeConfig.CardPath(folder, card)).Where(card => !card.StartsWith(saves + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).Prepend(saves).ToArray();
+    }
+    public string BackupDirectory(ProfileDescriptor profile) => Path.Combine(DataRoot, GameId, "save-backups");
+    /// <summary>The game writes its reports beside itself.</summary>
+    public string? LogDirectory(ProfileDescriptor profile) => CurrentFolder(profile) is { Length: > 0 } folder ? folder : null;
+}
