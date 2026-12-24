@@ -9,13 +9,17 @@ import json
 import random
 import time
 
-from bof3 import SAVE, Stuck
+from bof3 import WAYS, Stuck
 
 
 class Explorer:
-    def __init__(self, game, name="story", seed=1, log=print):
+    def __init__(self, game, name="story", seed=1, log=print, guide=()):
+        """`guide` says where the story goes on: (area, flag) pairs in order, the flag being the one that shows the
+        place is done with, like "1.24". The explorer goes there first and tries everything there; without a guide,
+        or when the way is not known yet, it looks everywhere."""
         self.g, self.name, self.log, self.random = game, name, log, random.Random(seed)
-        self.tried, self.visits, self.links, self.steps = {}, {}, {}, []
+        self.tried, self.visits, self.links, self.steps, self.lead = {}, {}, {}, [], 0
+        self.guide, self.ways = [(a if isinstance(a, tuple) else (a,), f) for a, f in guide], {}
         self.last = game.flags()
         self.start = time.time()
 
@@ -33,18 +37,39 @@ class Explorer:
                  f"area {s['area']} at {s['x']},{s['y']} frame {s['frame']}: {why}")
         return True
 
+    def goal(self):
+        """The areas the story wants next, or nothing."""
+        for areas, flag in self.guide:
+            row, bit = map(int, flag.split("."))
+            if not self.last[row * 8 + bit // 8] >> bit % 8 & 1:
+                return areas
+        return ()
+
+    def towards(self, area, goals):
+        """Which neighbour of this area is on the known way to one of the goals."""
+        seen, todo = {area}, [(n, n) for n in self.ways.get(area, ())]
+        for first, at in todo:
+            if at in goals:
+                return first
+            if at not in seen:
+                seen.add(at)
+                todo += [(first, n) for n in self.ways.get(at, ())]
+        return None
+
     def options(self):
         g, area = self.g, self.g.u16(0x80143F00)
         reach = g.reach()
         x, y = g.spot()
-        out = []
+        out, goals, leader = [], self.goal(), g.leader()
+        self.ways.setdefault(area, set()).update(e["to"] for e in g.exits() if e["to"] not in (None, area))
+        ahead = None if area in goals else self.towards(area, goals)
         for p in g.people():
             if p["slot"] >= 30 or p["talk"] == 0xFFFF:
                 continue
             if any((round(p["x"]) + dx, round(p["y"]) + dy) in reach
                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2))):
                 thing = 200 if p["flags"] & 0x40 else 0
-                key = area, "talk", p["script"], p["talk"], thing
+                key = area, "talk", p["script"], p["talk"], thing, leader
                 if thing and key in self.tried:      # beds, books and shelves say the same thing every time
                     continue
                 out.append((self.tried.get(key, 0) * 1000 + thing + abs(p["x"] - x) + abs(p["y"] - y), key, p))
@@ -53,7 +78,20 @@ class Explorer:
             if any((c[0] + dx, c[1] + dy) in reach for c in e["cells"] for dx, dy in (*back, (0, 0))):
                 key = area, "exit", n
                 far = min(abs(c[0] - x) + abs(c[1] - y) for c in e["cells"])
-                out.append((self.tried.get(key, 0) * 1000 + 300 + 120 * self.visits.get((e["to"], e["x"] // 8, e["y"] // 8), 0) + far, key, e))
+                cost = self.tried.get(key, 0) * 1000 + 300 + 120 * self.visits.get((e["to"], e["x"] // 8, e["y"] // 8), 0) + far
+                if ahead is not None and e["to"] == ahead:
+                    cost = far - 5000 + 400 * self.tried.get(key, 0)     # on the way: walk past everything else
+                elif area in goals and e["to"] not in (*goals, area):
+                    cost += 1500                                         # stay until everything here was tried
+                out.append((cost, key, e))
+        ground = g.ground()                  # places to look at or open: keyholes, notes, levers
+        for i, code in enumerate(ground.codes):
+            if code & 0xF0 == 0x50 and code != 0x52:
+                cx, cy = i % ground.w, i // ground.w
+                key = area, "look", cx, cy, leader
+                sides = {(cx - dx, cy - dy): (dx, dy) for dx, dy in WAYS if (cx - dx, cy - dy) in reach}
+                if sides and key not in self.tried:
+                    out.append((100 + abs(cx - x) + abs(cy - y), key, sides))
         if not g.exits():                    # a field by the road: walk off its edge
             for side, (edge, way) in enumerate(((min(reach), (-1, 0)), (max(reach), (1, 0)),
                                                 (min(reach, key=lambda c: c[1]), (0, -1)),
@@ -79,6 +117,10 @@ class Explorer:
         area = g.u16(0x80143F00)
         self.tried[area, "cell", int(x) // 8, int(y) // 8] = 1
         choices = self.options()
+        if (not choices or choices[0][0] > 900) and self.lead < 3 and g.state()["party"] > 1 and not g.u8(0x80143F02) & 1:
+            self.lead += 1                   # some things only work for one of the party
+            if g.switch():
+                return False, (area, "leader", g.leader())
         if not choices or choices[0][0] > 2000:      # out of ideas: perhaps something it bumped into has gone
             g.walls.pop(area, None)
             g.bumps.clear()
@@ -86,6 +128,8 @@ class Explorer:
         if not choices:
             raise Stuck(f"nothing to do here: {g.state()}")
         _, key, what = choices[0]
+        if key[1] == "exit":
+            self.lead = 0
         self.tried[key] = self.tried.get(key, 0) + 1
         if key[1] == "talk":
             slot = next((p["slot"] for p in g.people() if (p["script"], p["talk"]) == key[2:4]), None)
@@ -96,6 +140,12 @@ class Explorer:
                 self.links[str(key)] = g.u16(0x80143F00)
                 to = what["to"], what["x"] // 8, what["y"] // 8
                 self.visits[to] = self.visits.get(to, 0) + 1
+        elif key[1] == "look":
+            if g.go(*what):
+                x, y = g.spot()
+                g.step(4, *WAYS[what[int(x), int(y)]])
+                g.step(4)
+                g.tap("CROSS", 3, 20)
         elif key[1] == "edge":
             for _ in range(8):               # battles get in the way
                 if g.go(what[0]):

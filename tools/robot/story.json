@@ -1,0 +1,7 @@
+{"about": "Where the story goes on, in order: areas, and the story flag (scenario.bit) that shows the place is done with. Flags and area numbers as in bof3-decomp.",
+ "guide": [
+  [[8], "1.6"], [[8], "1.5"], [[8], "1.7"],
+  [[23], "1.9"], [[23], "1.10"], [[22], "1.12"], [[22], "1.16"], [[22], "1.18"],
+  [[5], "1.21"], [[5], "1.22"],
+  [[0], "1.58"], [[0], "1.60"], [[13], "1.62"]
+ ]}

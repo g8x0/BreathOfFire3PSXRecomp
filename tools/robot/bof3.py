@@ -16,6 +16,8 @@ import struct
 import subprocess
 import time
 
+import minigames
+
 NAMES = json.loads(Path(__file__).with_name("names.json").read_text())
 BUTTONS = {n: 1 << i for i, n in enumerate(
     "SELECT L3 R3 START UP RIGHT DOWN LEFT L2 R2 L1 R1 TRIANGLE CIRCLE CROSS SQUARE".split())}
@@ -24,6 +26,9 @@ GAME_MODE, SUBSTATE, REQUEST = 0x80143B90, 0x80143B92, 0x80143BB0
 AREA, SPAWNED, SAVE, GAME = 0x80143F00, 0x80143FC8, 0x801448D8, 0x80145E90
 SCENARIO, MESSAGE, BATTLE, MAP = 0x80146870, 0x801490A0, 0x801462E0, 0x8014931C
 ENCOUNTER_STEPS = 0x80143F22
+LEADER_ID = 0x79
+# the game keeps its button settings in this order
+PAD_ORDER = "L2 R2 L1 R1 TRIANGLE CIRCLE CROSS SQUARE SELECT L3 R3 START UP RIGHT DOWN LEFT".split()
 ACTORS, ACTOR, AREA_LOADS, ENEMIES = 0x80146888, 0x98, 0x8017F974, 0x801EB630
 MODES = ("new game", "area load", "field", "menu", "message", "battle", "camera", "shop", "fishing",
          "ability menu", "shisu", "scene camera")
@@ -232,7 +237,7 @@ class Game:
                 "message": list(message), "flags": flags, "walk": walk, "battle": list(at(BATTLE, "5B")),
                 "leader": at(GAME + 1, "B")[0],
                 # the leader runs mode 1 only while the pad steers them; scenes use mode 2
-                "free": mode == 2 and request == 0 and not (flags & 7 | walk & 1) and not flags & 0x100
+                "free": mode == 2 and request == 0 and not walk & 1 and not flags & 0x100
                         and not walk & 0x1040 and at(GAME + 1, "B")[0] == 1}
 
     def characters(self):
@@ -416,6 +421,8 @@ class Game:
                 self.step(4)
                 continue
             calm = 0
+            if minigames.play(self):
+                continue
             if s["mode"] == "battle":
                 self.fight()
             elif s["mode"] == "field":       # a scene is playing; a few want the pad shaken (the cage on the train)
@@ -659,6 +666,7 @@ class Game:
                     if self.state()["free"]:
                         self.tap("CROSS", 4, 20)
                 else:
+                    self.between(way)
                     self.push(way)
             through = self.state()["request"] == 5 or self.u16(AREA) != area
             self.settle()
@@ -668,6 +676,35 @@ class Game:
             spots = [c for c in spots if near[c] != way]
             if not got or not spots or len(sides) < 2:
                 break
+        return False
+
+    def between(self, way):
+        """Stairs two cells wide are only taken from the middle: move half a cell to stand there."""
+        g, (x, y) = self.ground(), self.spot()
+        along = (0, 1) if way[0] else (1, 0)
+        cells = [(int(x) + way[0] + along[0] * n, int(y) + way[1] + along[1] * n) for n in (0, 1, -1)]
+        if g.code(*cells[0]) not in (0xA0, 0xA3):
+            return
+        to = next((n for n, c in ((1, cells[1]), (-1, cells[2])) if g.code(*c) == g.code(*cells[0])), 0)
+        for _ in range(8):
+            x2, y2 = self.spot()
+            if to == 0 or (x2 % 1 if along[0] else y2 % 1) == 0.5:
+                break
+            self.step(2, *WAYS[along[0] * to, along[1] * to])
+            self.step(12)
+
+    def leader(self):
+        """The character number of who walks in front."""
+        return self.u8(self.u32(GAME + 0x3C0) + LEADER_ID)
+
+    def switch(self):
+        """Put the next one of the party in front: some things only work for one of them, like locks for Rei."""
+        was, button = self.leader(), self.u16(0x80145AB4 + 8)
+        for _ in range(4):
+            self.tap(PAD_ORDER[button.bit_length() - 1], 4, 60)
+            self.settle()
+            if self.leader() != was:
+                return True
         return False
 
     def talk(self, who):
