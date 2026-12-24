@@ -335,6 +335,11 @@ def cross(g):
     return g.leave(g.exits()[8])
 
 
+def cross_back(g):
+    """The same mountain, from the inn's side back to the grove."""
+    return g.leave(g.exits()[9])
+
+
 def rock(g):
     """Garr's village: up through the right-hand house, let Garr lead on the roof and push the rock from the doorway."""
     pushed = lambda: g.u8(FLAGS + 56) & 0x60

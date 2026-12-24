@@ -58,6 +58,7 @@ Choice s_battle_speed{"comfort.battle_speed"}, s_text{"comfort.text_speed"}, s_e
 /* Faster battles: the game takes more steps in the same time. Music and sound keep their speed. Choosing commands and
  * the screens after a battle, where one reads and presses, stay as they are. */
 int vsync(CPUState *cpu) {
+    bof3_descriptions_step();
     static uint32_t turn = 0;
     const int faster = s_battle_speed.now();
     if (!faster || cpu->gpr[4] != 2 || cpu->gpr[31] < kMain || cpu->gpr[31] >= kMainEnd) return 0;

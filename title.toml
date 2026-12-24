@@ -8,6 +8,6 @@ preloaded_mods = "NONE"
 netplay = false
 # Link the disc-loaded code listed in aot/overlays.json into the program.
 static_overlays = true
-hook_sources = ["src/bof3_comfort.cpp", "src/bof3_masters.cpp", "src/bof3_menu.cpp", "src/bof3_options.cpp", "src/bof3_picture.cpp"]
+hook_sources = ["src/bof3_comfort.cpp", "src/bof3_descriptions.cpp", "src/bof3_masters.cpp", "src/bof3_menu.cpp", "src/bof3_options.cpp", "src/bof3_picture.cpp"]
 # The toolkit's MIT OpenBIOS only. No Sony BIOS is needed to build or play.
 bios_stems = ["OpenBIOS"]

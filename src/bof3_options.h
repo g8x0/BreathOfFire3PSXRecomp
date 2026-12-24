@@ -30,6 +30,9 @@ int bof3_option_set(const char *id, const char *value);  /* saved at once; 0 = n
 int bof3_option_index(const char *id);
 extern volatile unsigned bof3_options_generation;
 
+/* Called every step of the game: see bof3_descriptions.cpp. */
+void bof3_descriptions_step(void);
+
 /* The folder the program is in, with a slash at the end. */
 const char *bof3_folder(void);
 
