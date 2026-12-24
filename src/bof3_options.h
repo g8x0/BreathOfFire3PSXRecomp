@@ -37,6 +37,8 @@ int bof3_hack_blocks(const Bof3Option *option);
 
 /* Called every step of the game: see bof3_descriptions.cpp. */
 void bof3_descriptions_step(void);
+void bof3_screen_step(void);
+void bof3_mouse_wheel(int steps);
 void bof3_fixes_step(void);
 void bof3_notices_step(void);
 void bof3_definitive_step(void);

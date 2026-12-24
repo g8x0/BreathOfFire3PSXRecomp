@@ -4,6 +4,7 @@
 #include "func_override.h"
 #include "mod_plugins.h"
 #include "cpu_state.h"
+#include <algorithm>
 #include <cstdio>
 
 bool bof3_definitive_quiet(CPUState *cpu);             /* bof3_definitive.cpp */
@@ -41,6 +42,12 @@ constexpr uint32_t kPartyChanged = 0x80148661, kRequest = 0x80143BB0;
 constexpr uint32_t kBuildParty = 0x801C1400, kLoadPalettes = 0x801C1630, kSelectScript = 0x8014D6B8;
 constexpr uint32_t kMembers = 0x80145E90, kMemberSize = 0x140, kPartySize = 0x80146254, kSelf = 0x1F800044;
 
+constexpr uint32_t kWalkSpeed = 0x801B0C88;            /* Party_UpdateWalkSpeed: before every step of the leader */
+constexpr uint32_t kSave = 0x801448D8, kAutoRun = kSave + 0x7E, kBag = kSave + 0x774, kBagCounts = kSave + 0x974;
+constexpr uint32_t kGiveExp = 0x801DD59C, kGetsExp = 0x801DD704;    /* Battle_GivePartyExp and what it asks */
+constexpr uint32_t kLevelUp = 0x801ADDD4;              /* Char_ApplyLevelUps(who) */
+constexpr uint32_t kMemberWho = 0x13C, kMemberSpeed = 0x11C;    /* whose record; 3 walks, 4 runs, 5 is twice that */
+
 /* The place of an option's value in its list, asked again only when something changed. */
 struct Choice {
     const char *id;
@@ -55,15 +62,95 @@ struct Choice {
     }
 };
 Choice s_battle_speed{"comfort.battle_speed"}, s_text{"comfort.text_speed"}, s_encounters{"comfort.encounters"},
-    s_enemy_hp{"comfort.enemy_hp"}, s_equip{"comfort.equipment"}, s_party{"comfort.party"}, s_exp{"comfort.exp"}, s_zenny{"comfort.zenny"};
+    s_enemy_hp{"comfort.enemy_hp"}, s_equip{"comfort.equipment"}, s_party{"comfort.party"}, s_exp{"comfort.exp"}, s_zenny{"comfort.zenny"},
+    s_run{"comfort.run"}, s_bag{"comfort.bag"}, s_share{"comfort.share"};
+
+/* The bag in order: things in the game's own order, weapons and armour by strength, armour and accessories by kind.
+ * Done as the menu, a shop or a battle opens, before anything points at a place in the bag. */
+void sort_bag() {
+    struct Table { uint32_t at, size, kind, power; };
+    static const Table kTables[] = {{0, 0, 0, 0}, {0x801C90DC, 24, 0, 0x12}, {0x801C98A4, 22, 0x0E, 0x10}, {0x801C9E7C, 20, 0x0E, 0}};
+    for (uint32_t bag = 0; bag < 4; ++bag) {
+        const Table &table = kTables[bag];
+        struct Thing { uint8_t id, count; int kind, power; } things[128];
+        int n = 0;
+        for (uint32_t i = 0; i < 128; ++i) {
+            const uint8_t id = psx_mod_read_byte(kBag + bag * 128 + i);
+            if (!id) continue;
+            Thing &thing = things[n++];
+            thing = {id, psx_mod_read_byte(kBagCounts + bag * 128 + i), 0, 0};
+            if (table.kind) thing.kind = psx_mod_read_byte(table.at + id * table.size + table.kind) & 15;
+            if (table.power) thing.power = psx_mod_read_byte(table.at + id * table.size + table.power);
+        }
+        std::stable_sort(things, things + n, [](const Thing &a, const Thing &b) {
+            return a.kind != b.kind ? a.kind < b.kind : a.power != b.power ? a.power > b.power : a.id < b.id;
+        });
+        for (int i = 0; i < 128; ++i) {
+            psx_mod_write_byte(kBag + bag * 128 + i, i < n ? things[i].id : 0);
+            psx_mod_write_byte(kBagCounts + bag * 128 + i, i < n ? things[i].count : 0);
+        }
+    }
+}
+
+/* Shared experience: whoever would get nothing, because they sat out or have fallen, gets a part too. The game pays in
+ * small sums while the number runs down, so halves are kept over. Those who sat out rise in level after the battle. */
+uint32_t s_shared, s_half;                             /* a bit for everyone who got some; what the halves left over */
+int give_exp(CPUState *cpu) {
+    const int share = s_share.now();
+    if (!share || psx_mod_read_byte(kGameMode) != 5) return 0;
+    const uint32_t exp = cpu->gpr[4], back = cpu->gpr[31];
+    uint32_t gets = 0, fought = 0;
+    func_override_call_original(cpu);
+    const uint32_t result = cpu->gpr[2];
+    for (uint32_t i = 0; i < psx_mod_read_byte(kPartySize) && i < 3; ++i) {
+        const uint32_t record = psx_mod_read_byte(kMembers + i * kMemberSize + kMemberWho) & 7;
+        const uint32_t who = 1u << (record == 7 ? 0 : record);    /* 7: Ryu as a whelp, who learns as Ryu */
+        fought |= who;
+        if (psx_mod_call_guest(cpu, kGetsExp, back, i, 0, 0, 0) & 0xFF) gets |= who;
+    }
+    const uint32_t part = share == 2 ? exp : (exp + s_half) / 2;
+    s_half = share == 2 ? 0 : (exp + s_half) & 1;
+    for (uint32_t i = 0; i < 7; ++i) {
+        const uint32_t one = kCharacters + i * kCharacterSize;
+        if ((gets >> i & 1) || !(psx_mod_read_byte(one + 7) & 1)) continue;
+        psx_mod_write_word(one + 8, std::min<uint32_t>(psx_mod_read_word(one + 8) + part, 9999999));
+        if (!(fought >> i & 1)) s_shared |= 1u << i;
+    }
+    cpu->gpr[2] = result;
+    return 1;
+}
+
+/* Running without a button. The game has this in its own settings ("Auto run"); here it holds without changing the save,
+ * and can be twice as fast. The button walks, as with the game's own. */
+int walk_speed(CPUState *cpu) {
+    const int run = s_run.now();
+    if (!run) return 0;
+    const uint8_t was = psx_mod_read_byte(kAutoRun);
+    psx_mod_write_byte(kAutoRun, 1);
+    func_override_call_original(cpu);
+    psx_mod_write_byte(kAutoRun, was);
+    const uint32_t speed = kMembers + kMemberSpeed;
+    if (run == 2 && psx_mod_read_byte(speed) == 4) psx_mod_write_byte(speed, 5);
+    return 1;
+}
 
 /* Faster battles: the game takes more steps in the same time. Music and sound keep their speed. Choosing commands and
  * the screens after a battle, where one reads and presses, stay as they are. */
 int vsync(CPUState *cpu) {
     bof3_descriptions_step();
+    bof3_screen_step();
     bof3_fixes_step();
     bof3_definitive_step();
     bof3_notices_step();
+    static uint8_t was = 0;
+    const uint8_t mode = psx_mod_read_byte(kGameMode);
+    if (mode != was && (mode == 3 || mode == 5 || mode == 7) && s_bag.now()) sort_bag();
+    was = mode;
+    if (s_shared && mode == 2) {
+        for (uint32_t i = 0; i < 7; ++i)
+            if (s_shared >> i & 1) psx_mod_call_guest(cpu, kLevelUp, cpu->gpr[31], i, 0, 0, 0);
+        s_shared = 0;
+    }
     static uint32_t turn = 0;
     const int faster = s_battle_speed.now();
     if (!faster || cpu->gpr[4] != 2 || cpu->gpr[31] < kMain || cpu->gpr[31] >= kMainEnd) return 0;
@@ -235,6 +322,8 @@ struct Register {
         func_override_add("bof3.comfort.party.button", kCommandRow, party_command, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.party.menu", kMenuReturn, menu_return, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.party.dress", kSetMode, set_mode, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.run", kWalkSpeed, walk_speed, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.share", kGiveExp, give_exp, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.rewards", kExpSplit, exp_split, FO_CREDIT_SELF);
     }
 } s_register;

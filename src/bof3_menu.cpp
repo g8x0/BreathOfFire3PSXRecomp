@@ -206,7 +206,7 @@ std::vector<std::string> wrap(const std::string &s, size_t across) {
     }
     return lines;
 }
-constexpr int kRowHeight = 16, kHead = 54, kFoot = 24, kHelp = 44;
+constexpr int kRowHeight = 16, kHead = 54, kFoot = 24, kHelp = 60;
 constexpr int kThumbW = 128, kThumbH = 96;     /* the toolkit gives this size only (savestate.h) */
 struct Box { int x, w, tabs_y; } box;
 struct Tab { int x, w; };
@@ -304,7 +304,7 @@ void paint(int fb_w, int fb_h) {
         if (r.option && bof3_hack_blocks(r.option)) help = std::string("Not with ") + bof3_hack_name() + (r.option->clash == 1 ? ", which brings its own changes." : ": only for the original English game.");
         else if (r.option && !r.live) help = std::string("Needs \"") + bof3_option_find(r.option->when)->label + "\". " + help;
         int ty = y;
-        for (const auto &line : wrap(help, (right - left) / 8)) { if (ty + 8 < m.h - kFoot - 10) write(left, ty, line, kText); ty += 11; }
+        for (const auto &line : wrap(help, (right - left) / 8)) { if (ty + 8 < m.h - kFoot) write(left, ty, line, kText); ty += 11; }
         if (!m.note.empty()) write(left, m.h - kFoot - 11, m.note, kGold);
     }
     /* foot */
@@ -505,6 +505,7 @@ int on_event(void *, const void *raw) {
         if (PAD_BUTTON(e) == B_R3) r3 = e->type == PAD_DOWN;
     }
     if (!m.open) {
+        if (e->type == SDL_MOUSEWHEEL) bof3_mouse_wheel(e->wheel.y > 0 ? 1 : e->wheel.y < 0 ? -1 : 0);
         const bool key = e->type == SDL_KEYDOWN && !KEY_REPEAT(e) && KEY_OF(e) == SDLK_ESCAPE;
         const bool pad = e->type == PAD_DOWN && (PAD_BUTTON(e) == B_GUIDE || (l3 && r3));
         if ((!key && !pad) || psx_savestate_menu_is_open()) return 0;

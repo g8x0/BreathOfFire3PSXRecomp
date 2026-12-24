@@ -16,7 +16,7 @@
   {"areas": [22], "flag": "1.12", "at": [[92, 13], [93, 13]], "note": "Walk along the cave path."},
   {"areas": [22], "flag": "1.13", "at": [[81, 31], [82, 31], [81, 32], [82, 32]], "note": "Walk on through the cave."},
   {"areas": [22], "flag": "1.15", "at": [[65, 9], [2, 7], [48, 7]], "note": "Walk to the ledge at the end."},
-  {"areas": [22], "flag": "1.18", "at": [[61, 10], [61, 11], [62, 41], [61, 42], [63, 42]], "answer": 1, "boss": true, "minigame": true, "note": "Step to the edge, answer the jump question with the second choice, then fight the beast in the lower cave."},
+  {"areas": [22], "flag": "1.18", "at": [[61, 10], [61, 11], [62, 41], [61, 42], [63, 42]], "boss": true, "minigame": true, "note": "Step to the edge, answer the jump question with the first choice, then fight the beast in the lower cave."},
   {"areas": [5], "flag": "1.21", "way": [22, 5], "note": "Leave the lower cave at its bottom end (62..63,72), then the scene runs by itself."},
   {"areas": [5], "flag": "1.22", "note": "The scene runs by itself."},
   {"areas": [0], "flag": "1.58", "way": [5, 3, 16, 0], "note": "Go to the village; the scene runs by itself."},

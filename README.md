@@ -13,12 +13,15 @@
 - The changes of Definitive Edition, each with its own switch
 - Whole hacks and fan translations from your own files: add the patch in the launcher (`.xdelta`, `.ppf`, a `.zip` or `.7z`, or a disc you patched). Each has its own saves, and your disc is not changed
 - Correct directions for the Desert of Death, a compass and a short way
+- The mouse: point and click in every menu and in battle, hold to walk. Circle or cross for yes and back
+- Always run (or run twice as fast), a bag that keeps itself in order, experience for the characters who stay behind
+- Less flashing, filters for colour-blind players, brightness and colour, a soft glow, and old-screen looks
 - Clearer descriptions, treasure hints, help with the minigames, studying with masters from the menu
 
 ## Planned
 
 - Music packs and a jukebox
-- More comfort options, picture packs
+- Picture packs
 - Randomizer, then Archipelago
 
 It plays like the original until you turn something on. Every option is in the Breath of Fire III Companion launcher and in the in-game menu.

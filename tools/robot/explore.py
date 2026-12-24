@@ -256,6 +256,8 @@ class Explorer:
         step = self.goal()
         there = area in step.get("areas", ())
         answer = step.get("answer", 0) if there else 0
+        if not isinstance(answer, list):         # nothing new for a while: the other answer may be the right one
+            answer = (answer + self.idle // 10) % 2 if answer < 2 else answer
         g.answers, g.lose = answer if isinstance(answer, list) else [answer], there and "lose" in step
         if area in FIELDS and not there and self.tried.get((area, "edge"), 0) < 6:
             self.tried[area, "edge"] = self.tried.get((area, "edge"), 0) + 1     # a meeting on the world map: any edge leads back to it
