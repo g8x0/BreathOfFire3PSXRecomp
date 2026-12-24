@@ -125,7 +125,7 @@ class Explorer:
         queue = list(left)
         for n in queue:
             for m in inner:
-                if m not in left and any(beside(c) & rooms[m] for c in inner[n]["cells"]):
+                if m not in left and rooms[m].intersection(inner[n]["from"]):
                     left[m] = left[n] + 1
                     queue.append(m)
         return left
@@ -170,8 +170,7 @@ class Explorer:
             dx, dy = minigames.LEVERS[area][pull]
             out.append((-2900, (area, "look", *pull, "lever"), {(pull[0] - dx, pull[1] - dy): (dx, dy)}))
         for n, e in enumerate(exits):
-            back = ((1, 0), (-1, 0)) if e["tall"] else ((0, 1), (0, -1))
-            if any((c[0] + dx, c[1] + dy) in reach for c in e["cells"] for dx, dy in (*back, (0, 0))):
+            if reach.intersection(e["from"]):
                 key = area, "exit", n
                 far = min(abs(c[0] - x) + abs(c[1] - y) for c in e["cells"])
                 cost = self.tried.get(key, 0) * 1000 + 300 + 120 * self.visits.get((e["to"], e["x"] // 8, e["y"] // 8), 0) + far

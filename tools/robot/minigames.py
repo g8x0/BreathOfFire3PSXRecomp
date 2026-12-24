@@ -1062,3 +1062,83 @@ def laser(g):
         g.play_on(3000)
     g.lead(5)                                # only Momo can read it
     return press(g, (64, 94), (0, -1), 0)
+
+
+def plates(g):
+    """The sliding plates below the dish: six rides around the room, the last one to the middle and its switch."""
+    from bof3 import WAYS
+    # each ride: the way there, which must not touch a plate, and the direction
+    rides = ((((11, 176),), (0, 1)), (((9, 191), (9, 189), (10, 189)), (1, 0)),
+             (((26, 189), (26, 192), (24, 192), (24, 191)), (0, -1)),
+             (((24, 175), (26, 175), (26, 177), (25, 177)), (-1, 0)),
+             (((9, 177), (9, 175), (11, 175), (11, 176)), (0, 1)),
+             (((9, 192), (9, 187), (9, 183), (10, 183)), (1, 0)),
+             (((17, 183),), (-1, 0)))        # and back
+    for path, way in rides:
+        for at in path:
+            g.go(at)
+        if g.spot() != path[-1] and tuple(map(int, g.spot())) != path[-1]:
+            return False
+        for _ in range(40):                  # onto the plate; from there it goes by itself
+            g.step(4, *WAYS[way])
+            if not g.state()["free"]:
+                break
+        calm = 0                             # hands off: a button pressed on the way starts the next plate
+        while calm < 6:
+            g.step(8)
+            calm = calm + 1 if g.state()["free"] else 0
+        g.step(20, *WAYS[way])               # clear of the plate
+        g.step(4)
+        if path[-1] == (10, 183):            # the switch in the middle opens the door
+            g.step(300)
+    return True
+
+
+def dish(g):
+    """The dish on the roof: turn it to where the noise stops."""
+    from bof3 import WAYS
+    if not g.go((10, 9)):
+        return False
+    g.step(6, *WAYS[(0, -1)])
+    g.step(4)
+    g.tap("CROSS", 3, 30)
+    for _ in range(900):
+        s = g.state()
+        if s["free"]:
+            break
+        if s["scene"][3] == 5 and s["scene"][4] < 2:
+            g.step(4)
+        elif s["scene"][3] == 5 and s["scene"][4] == 2:
+            off = ((g.u32(0x80147B5C) & 0xFFF) - 0x4C0 + 0x800) % 0x1000 - 0x800
+            if abs(off) <= 0x20:
+                g.step(10)
+                g.tap("CROSS", 3, 30)
+            else:
+                g.step(max(2, min(20, abs(off) // 0x20)), "LEFT" if off > 0 else "RIGHT")
+        else:
+            g.tap("CROSS", 3, 12)
+    return g.play_on(20000)
+
+
+def portal(g, place=1):
+    """The travel machine below the radio tower: 0 the colony, 1 the dragon village, 2 the container yard, 3 Wyndia."""
+    area = g.state()["area"]
+    if not press(g, (20, 86), (-1, 0), place):
+        return False
+    g.step(60)
+    for at in ((13, 88), (12, 88), (11, 88)):
+        g.go(at)
+        g.step(60)
+        g.play_on(20000)
+        if g.state()["area"] != area:
+            return True
+    return False
+
+
+def off_portal(g):
+    """Straight off the machine below the dragon village (turning on it starts it again) and to the cave's way out."""
+    if g.spot()[0] < 61:
+        g.step(120, "RIGHT", "DOWN")
+    g.go((66, 101))
+    g.step(20, "RIGHT", "DOWN")
+    return g.play_on(30000)

@@ -302,6 +302,7 @@ class Game:
         if not rows or last == 0xFF:
             return []
         data, out = self.read(rows, 12 * (last + 1)), []
+        w, h, codes = self.grid()
         for i in range(last + 1):
             cx, cy, to, x, y, tall, span, kind, _ = struct.unpack_from("<BBHHHBBBB", data, 12 * i)
             cells = [(cx, cy + n) if tall else (cx + n, cy) for n in range(span)]
@@ -313,7 +314,11 @@ class Game:
                     to, x, y, row, bit, kind = struct.unpack_from("<HHHBBB", choices, 10 * n)
                     if n < count and story[8 * row + bit // 8] >> (bit % 8) & 1:
                         break
-            out.append({"cells": cells, "to": to, "x": x >> 8, "y": y >> 8, "tall": bool(tall), "kind": kind})
+            # the map marks the cells a door is entered from; above one there may be a ledge
+            sides = [(a + dx, b + dy) for a, b in cells for dx, dy in (((1, 0), (-1, 0)) if tall else ((0, 1), (0, -1)))]
+            marked = [(a, b) for a, b in sides if 0 <= a < w and 0 <= b < h and codes[b * w + a] & 0xF0 == 0xC0]
+            out.append({"cells": cells, "to": to, "x": x >> 8, "y": y >> 8, "tall": bool(tall), "kind": kind,
+                        "from": marked or sides + cells, "marked": bool(marked)})
         return out
 
     def flags(self):
@@ -452,6 +457,8 @@ class Game:
                 continue
             if s["mode"] == "battle":
                 self.fight()
+                if self.cheat and not self.lose:
+                    self.heal()              # those who fell come back with 1 HP
             elif s["mode"] == "field":       # a scene is playing; a few want the pad shaken (the cage on the train)
                 turn = (turn + 1) % 4
                 self.step(3, "CROSS", ("UP", "RIGHT", "DOWN", "LEFT")[turn])
@@ -517,7 +524,7 @@ class Game:
                 for i in range(self.u8(GAME + 0x3C4)):
                     if self.u16(GAME + i * MEMBER + 0x74 + 0x14) > 1:
                         self.w16(GAME + i * MEMBER + 0x74 + 0x14, 1)
-            elif self.cheat and turn % 20 == 0:
+            elif self.cheat and turn % 8 == 0:
                 self.weaken() if turn < 1200 else None      # a fight that will not end may be one to lose
             turn += 1
             if s["area"] == 92 and len(self.enemies()) > 1:   # Beyd's duel: guard, helping openly loses it
@@ -771,6 +778,8 @@ class Game:
             g = self.ground()                # some rows are a cell longer than the stairs or the door itself
             real = {k: d for k, d in near.items() if g.code(k[0] + d[0], k[1] + d[1]) & 0xF0 == 0xA0}
             near = real or near
+            marked = {c for r in rows if r["marked"] for c in r["from"]}
+            near = {k: d for k, d in near.items() if k in marked} or near
         cells = {c for r in rows for c in r["cells"]} if not world else set()
         reach = self.reach()
         spots = [c for c in near if c in reach and c not in cells]
