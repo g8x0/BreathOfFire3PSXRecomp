@@ -83,6 +83,10 @@ constexpr uint32_t kOriginX = 0x80149320, kOriginY = 0x80149322;
 constexpr uint32_t kGridRow = 0x80149326;
 constexpr uint32_t kBackdrop = 0x8014933A;        /* g_AreaBackdropFlags */
 constexpr uint32_t kWorldMap = 0x80143F02;        /* g_GameArea.request_flags, bit 0 */
+constexpr uint32_t kArea = 0x80143F00;            /* g_GameArea.area_id */
+constexpr uint16_t kBridge = 60, kDesert = 189;   /* two places that draw their own sky */
+constexpr uint32_t kCameraAngle = 0x801492D8;
+constexpr uint32_t kDesertScan = 0x801F6108, kDesertBlocks = 0x801F6138; /* g_AreaDesertMapScanRows, ...BlockGrid */
 constexpr uint32_t kDrawLayer = 0x80155B40;       /* Area_CellDrawLayer */
 constexpr int kColumns = 28, kRows = 56, kRowLists = 55;
 constexpr uint32_t kPacket = 40, kMostPackets = 6000;
@@ -95,20 +99,21 @@ uint32_t word(uint32_t at) { uint32_t v; std::memcpy(&v, ram(at), 4); return v; 
 int half(uint32_t at) { int16_t v; std::memcpy(&v, ram(at), 2); return v; }
 
 struct Camera {
-    int32_t m[9], t[3];
-    Camera() {
+    int32_t m[9], t[3], ox, oy, far;
+    explicit Camera(const CPUState *cpu) {
+        ox = (int32_t)cpu->gte_ctrl[24]; oy = (int32_t)cpu->gte_ctrl[25]; far = (int32_t)(cpu->gte_ctrl[26] & 0xFFFF);
         for (int i = 0; i < 9; i++) m[i] = half(kCamera + 2 * i);
         for (int i = 0; i < 3; i++) t[i] = (int32_t)word(kCamera + 20 + 4 * i);
     }
-    /* what the console's 3D chip makes of a point: screen 1000 away, middle at 160, 120 */
+    /* what the console's 3D chip makes of a point */
     bool see(int32_t x, int32_t y, int32_t z, int32_t *sx, int32_t *sy) const {
         int64_t v[3];
         for (int r = 0; r < 3; r++)
             v[r] = (((int64_t)t[r] << 12) + (int64_t)m[3 * r] * x + (int64_t)m[3 * r + 1] * y + (int64_t)m[3 * r + 2] * z) >> 12;
         if (v[2] <= 500) return false;
-        const int64_t n = (((int64_t)1000 * 0x20000 / v[2]) + 1) / 2;
-        *sx = (int32_t)((v[0] * n + (160 << 16)) >> 16);
-        *sy = (int32_t)((v[1] * n + (120 << 16)) >> 16);
+        const int64_t n = (((int64_t)far * 0x20000 / v[2]) + 1) / 2;
+        *sx = (int32_t)((v[0] * n + ox) >> 16);
+        *sy = (int32_t)((v[1] * n + oy) >> 16);
         return true;
     }
 };
@@ -187,16 +192,20 @@ struct Drawer {
     }
 };
 
-void draw_beyond(int32_t wide) {
+bool have_packets() {
     static bool asked = false;
     if (!asked) {
         asked = true;
         for (uint32_t &arena : s_packets) arena = psx_mod_alloc_gpu_dma_memory(kPacket * kMostPackets, 16);
     }
+    return s_packets[0] && s_packets[1];
+}
+
+void draw_beyond(const CPUState *cpu, int32_t wide) {
+    if (!have_packets()) return;
     const uint32_t buffer = psx_mod_read_byte(kBuffer) & 1;
-    if (!s_packets[buffer]) return;
     const Map map;
-    const Camera camera;
+    const Camera camera(cpu);
     static uint8_t drawn[256][256];
     std::memset(drawn, 0, sizeof drawn);
     for (int i = 0; i < kColumns * kRows; i++) {
@@ -256,7 +265,7 @@ int draw_ring(CPUState *cpu) {
     bool edge = false;
     if (psx_mod_read_byte(kWorldMap) & 1) {
         const Map map;
-        const Camera camera;
+        const Camera camera(cpu);
         for (int i = 0; i < kColumns * kRows; i++) {
             const uint32_t at = kCells + 4u * (uint32_t)i;
             const int x = *ram(at), y = *ram(at + 1);
@@ -275,14 +284,77 @@ int draw_ring(CPUState *cpu) {
         for (int i = 0; i < kColumns * kRows; i++) if (held[i]) psx_mod_write_byte(kCells + 4u * (uint32_t)i, held[i]);
         if (!edge) psx_mod_write_byte(kBackdrop, psx_mod_read_byte(kBackdrop) & 0xFE);
     }
-    draw_beyond(wide);
+    draw_beyond(cpu, wide);
     return 1;
+}
+
+/* The Desert of Death makes its own floor: rows of tiles from the camera's place, by which of 8 ways it looks. The game
+ * leaves out those beyond the old picture; here they are drawn. */
+void draw_desert(const CPUState *cpu, int32_t wide) {
+    if (!have_packets()) return;
+    const Camera camera(cpu);
+    const Map map;
+    const int way = ((half(kCameraAngle + 4) + 0x100) >> 9) & 7, slant = way & 1 ? 0 : 12;
+    const int8_t *scan = (const int8_t *)ram(kDesertScan + 6u * (uint32_t)way);
+    const int a = scan[1], b = scan[2], c = scan[4], d = scan[5], rows = kRows - slant, columns = kColumns + slant;
+    const int turn = a * d - b * c;
+    if (!turn) return;
+    auto cell_at = [](int x, int y) {
+        const uint32_t block = *ram(kDesertBlocks + (uint32_t)((y & 0xF0) | (x & 0xF0) >> 4));
+        return ((block & 0xF0) | (uint32_t)(y & 0xF)) * 0x60 + ((block & 0xF) << 4 | (uint32_t)(x & 0xF));
+    };
+    constexpr int kReach = 80, kSpan = 2 * kReach;
+    static uint8_t drawn[kSpan][kSpan];
+    std::memset(drawn, 0, sizeof drawn);
+    /* what the game has drawn just now, by its own rules */
+    const int mx = map.ox + columns / 2 * a + rows / 2 * b / 2, my = map.oy + columns / 2 * c + rows / 2 * d / 2;
+    int left = 1024;
+    for (int row = 0; row < rows && left; row++) {
+        for (int column = 0; column < columns && left; column++) {
+            const int x = map.ox + column * a + row * b / 2, y = map.oy + column * c + (row + 1) * d / 2;
+            const int8_t h = (int8_t)*ram(map.cells + 4 * cell_at(x, y));
+            int32_t sx, sy;
+            if (!camera.see((x << 7) - 0x4040, (y << 7) - 0x4040, -h * 16, &sx, &sy)) continue;
+            if (sy >= 0x79 ? sx < -0xC7 || sx >= 0x2CF - 0xC7 : sx < -0x31 || sx >= 0x1A3 - 0x31) continue;
+            left--;
+            const int gx = x - mx + kReach, gy = y - my + kReach;
+            if (gx >= 0 && gx < kSpan && gy >= 0 && gy < kSpan) drawn[gy][gx] = 1;
+        }
+    }
+    const uint32_t buffer = psx_mod_read_byte(kBuffer) & 1;
+    Drawer out{s_packets[buffer], s_packets[buffer] + kPacket * kMostPackets, buffer};
+    for (int gy = 0; gy < kSpan; gy++) {
+        for (int gx = 0; gx < kSpan; gx++) {
+            if (drawn[gy][gx]) continue;
+            const int x = gx + mx - kReach, y = gy + my - kReach;
+            const int up = 2 * a * (y - map.oy) - 2 * c * (x - map.ox) - a * d;
+            const int row = turn > 0 ? up / turn : -up / -turn;
+            if (up * turn < 0 || row >= rows) continue;
+            const uint32_t cell = cell_at(x, y);
+            const int8_t *h = (const int8_t *)ram(map.cells + 4 * cell);
+            const int32_t px = (x << 7) - 0x4040, py = (y << 7) - 0x4040;
+            int32_t xy[4][2];
+            if (!camera.see(px, py, -h[0] * 16, &xy[0][0], &xy[0][1])) continue;
+            const int32_t near = xy[0][1] >= 0x79 ? 0xC7 : 0x31;
+            if (xy[0][0] < -near - wide || xy[0][0] > 320 + near + wide || xy[0][1] > 500) continue;
+            if (!camera.see(px + 0x80, py, -h[1] * 16, &xy[1][0], &xy[1][1]) ||
+                !camera.see(px, py + 0x80, -h[2] * 16, &xy[2][0], &xy[2][1]) ||
+                !camera.see(px + 0x80, py + 0x80, -h[3] * 16, &xy[3][0], &xy[3][1])) continue;
+            const uint32_t look = word(map.tiles + 4u * (uint16_t)half(map.grid + 2 * cell));
+            out.add((look & 0x0F0000FF) | 0x800000, kRows - 1 - row, 0, xy);
+        }
+    }
 }
 
 /* What stands on the tiles beyond the window: the game's own function draws it, given a row of those instead. */
 int draw_layer(CPUState *cpu) {
-    if (psx_mod_widescreen_view_x_margin() <= 0) return 0;
+    const int32_t wide = psx_mod_widescreen_view_x_margin();
+    if (wide <= 0) return 0;
     const int layer = (int)cpu->gpr[4];
+    if (psx_mod_read_half(kArea) == kDesert) {
+        if (layer == 0) draw_desert(cpu, wide);
+        return 0;
+    }
     const uint32_t ra = cpu->gpr[31], sp = cpu->gpr[29];
     func_override_call_original(cpu);
     if (layer < 0 || layer >= kRowLists) return 1;
@@ -342,6 +414,18 @@ int project_visible(CPUState *cpu) {
     return 1;
 }
 
+/* One more piece of a strip of sky, this far to the side, drawn right after the piece itself. */
+void repeat_piece(uint32_t at, int32_t by) {
+    static uint32_t arena = 0, next = 0;
+    if (!arena) arena = psx_mod_alloc_gpu_dma_memory(kPacket * 64, 16);
+    if (!arena) return;
+    const uint32_t copy = arena + kPacket * (next++ % 64);
+    for (uint32_t i = 0; i < kPacket; i += 4) psx_mod_write_word(copy + i, psx_mod_read_word(at + i));
+    for (uint32_t i = 8; i < kPacket; i += 8)
+        psx_mod_write_half(copy + i, (uint16_t)(psx_mod_read_half(at + i) + (uint32_t)by));
+    psx_mod_write_word(at, (psx_mod_read_word(at) & 0xFF000000u) | (copy & 0xFFFFFF));
+}
+
 /* Skies, fades, flashes and dark bars are plain rectangles as wide as the old screen, made in many places of the game.
  * All of them pass here: those are made as wide as the picture. */
 int draw_list(CPUState *cpu) {
@@ -349,6 +433,8 @@ int draw_list(CPUState *cpu) {
     if (wide <= 0 || !map_on_screen()) return 0;
     auto x = [](uint32_t at) { return (int32_t)(int16_t)psx_mod_read_half(at); };
     auto set = [](uint32_t at, int32_t v) { psx_mod_write_half(at, (uint16_t)v); };
+    const uint16_t area = psx_mod_read_half(kArea);
+    const bool own_sky = area == kBridge || area == kDesert;
     uint32_t node = cpu->gpr[4];
     for (int i = 0; i < 20000; i++) {
         const uint32_t at = 0x80000000u | (node & 0xFFFFFC), tag = psx_mod_read_word(at);
@@ -367,9 +453,18 @@ int draw_list(CPUState *cpu) {
             if (left <= 0 && left > -wide && right >= 319 && x(corner[2]) == a && x(corner[3]) == b &&
                 x(corner[0] + 2) == x(corner[1] + 2) && x(corner[2] + 2) == x(corner[3] + 2)) {
                 for (uint32_t c : corner) set(c, x(c) == left ? -wide : 320 + wide);
+            } else if (own_sky && kind == 0x38 && x(corner[0] + 2) == x(corner[1] + 2) && x(corner[2]) == a && x(corner[3]) == b) {
+                if (a == 0) { set(corner[0], -wide); set(corner[2], -wide); }     /* haze: four pieces side by side */
+                if (b == 320) { set(corner[1], 320 + wide); set(corner[3], 320 + wide); }
+            }
+        } else if (own_sky && kind == 0x2C) {            /* clouds: 3 pieces of 256; the horizon: 1 of 320 */
+            const int32_t a = x(at + 8), b = x(at + 16), by = b - a == 256 ? 768 : b - a == 320 ? 320 : 0;
+            if (by && x(at + 24) == a && x(at + 32) == b && x(at + 10) == x(at + 18) && x(at + 26) == x(at + 34)) {
+                if (a + by < 320 + wide) repeat_piece(at, by);
+                if (b - by > -wide) repeat_piece(at, -by);
             }
         }
-        if (tag & 0x800000) break;
+        if ((tag & 0xFFFFFF) == 0xFFFFFF) break;
         node = tag;
     }
     return 0;
