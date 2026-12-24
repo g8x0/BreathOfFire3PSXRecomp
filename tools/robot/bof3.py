@@ -411,7 +411,8 @@ class Game:
     def play_on(self, frames=6000):
         """Press through dialogue, scenes and battles until the player can walk again."""
         end = self.frame + frames
-        calm = turn = talked = 0
+        calm = turn = 0
+        asked = []                           # the questions so far and the answers given
         while self.frame < end:
             s = self.state()
             if s["free"]:
@@ -432,16 +433,31 @@ class Game:
             elif s["mode"] in ("shop", "menu"):
                 self.tap("TRIANGLE", 3, 12)  # nothing to buy or save here: back out
             else:
-                for _ in range(self.answer):
-                    self.tap("DOWN", 3, 4)
-                talked += 1
-                if talked > 90 and talked % 7 < 3:      # going round in circles: try the other answers
-                    self.tap(("DOWN", "DOWN", "UP", "RIGHT")[talked // 7 % 4], 3, 5)
-                self.tap("CROSS", 3, 7)
+                if s["message"][0] in (4, 5) and s["message"][1] == 2:
+                    self.reply(asked)
+                else:
+                    self.tap("CROSS", 3, 7)
         return False
 
+    def reply(self, asked):
+        """Answer the question on screen: the answers of the story guide, one after another, or the first one; when
+        the same question keeps coming back, the others in turn."""
+        entry, last = self.u32(MESSAGE + 0x0C), self.u8(MESSAGE + 0x26)
+        before = sum(q == entry for q, _ in asked)
+        want = self.answers[len(asked)] if len(asked) < len(self.answers) else self.answers[-1] if self.answers else 0
+        if before > 2 and len(asked) >= len(self.answers):
+            want = before % (last + 1)
+        for _ in range(12):
+            if self.u8(MESSAGE + 0x27) == min(want, last):
+                break
+            self.tap("DOWN", 2, 3)
+        asked.append((entry, want))
+        self.tap("CROSS", 3, 12)
+
     # --- battle -----------------------------------------------------------------------------
-    answer = 0          # which answer to give to questions
+    climbed = False
+    answers = ()        # which answers to give to questions, 0 being the first choice
+    lose = False        # a fight the story wants lost
     cheat = False       # weak enemies and a full party: for getting through the story, not for testing fights
 
     def weaken(self):
@@ -468,7 +484,11 @@ class Game:
             s = self.state()
             if s["mode"] != "battle":
                 return True
-            if self.cheat and turn % 20 == 0:
+            if self.lose and turn % 20 == 0:
+                for i in range(self.u8(GAME + 0x3C4)):
+                    if self.u16(GAME + i * MEMBER + 0x74 + 0x14) > 1:
+                        self.w16(GAME + i * MEMBER + 0x74 + 0x14, 1)
+            elif self.cheat and turn % 20 == 0:
                 self.weaken() if turn < 1200 else None      # a fight that will not end may be one to lose
             turn += 1
             self.tap("CROSS", 3, 7)
@@ -571,14 +591,40 @@ class Game:
             now = self.spot()
             if abs(now[0] - x) + abs(now[1] - y) < 0.05:
                 blocked += 1
+                if blocked == 3 and self.ladder(way):
+                    return False             # up or down it now: plan the rest of the way anew
                 if blocked > 4:
                     return False
             else:
                 blocked = 0
         return False
 
+    def ladder(self, way):
+        """A ladder two cells wide is only climbed from its middle. True when that moved the party."""
+        g, (x, y) = self.ground(), self.spot()
+        if g.code(int(x), int(y)) != 0x70 or g.code(int(x) + way[0], int(y) + way[1]) != 0x70:
+            return False
+        self.between(way)
+        for _ in range(40):
+            self.step(8, *WAYS[way])
+            a, b = self.spot()
+            if self.state()["free"] and abs(a - x) + abs(b - y) > 0.9:
+                break
+        self.climbed = abs(a - x) + abs(b - y) > 0.9
+        return self.climbed
+
     def go(self, *goals, tries=12):
         """Walk to any of these cells. True there, False with no way, None when something else began."""
+        if not minigames.guarded(self):
+            return self.walk(goals, tries)
+        self.walls.setdefault(self.u16(AREA), set()).update(minigames.POSTS)
+        was = minigames.blind(self, True)
+        got = self.walk(goals, tries)
+        if not was and minigames.guarded(self):
+            minigames.blind(self, False)
+        return got
+
+    def walk(self, goals, tries):
         avoid = set()
         for _ in range(tries):
             way = self.path(goals, avoid)
@@ -599,6 +645,9 @@ class Game:
                 if got is None:
                     return None
                 if not got:
+                    if self.climbed:
+                        self.climbed = False
+                        break
                     x, y = self.spot()
                     nxt = next((n for n in way if abs(n[0] - x) + abs(n[1] - y) >= 0.9), c)
                     avoid.add(nxt)
@@ -689,7 +738,7 @@ class Game:
         g, (x, y) = self.ground(), self.spot()
         along = (0, 1) if way[0] else (1, 0)
         cells = [(int(x) + way[0] + along[0] * n, int(y) + way[1] + along[1] * n) for n in (0, 1, -1)]
-        if g.code(*cells[0]) not in (0xA0, 0xA3):
+        if g.code(*cells[0]) not in (0x70, 0xA0, 0xA3):
             return
         to = next((n for n, c in ((1, cells[1]), (-1, cells[2])) if g.code(*c) == g.code(*cells[0])), 0)
         for _ in range(8):
@@ -701,7 +750,7 @@ class Game:
 
     def leader(self):
         """The character number of who walks in front."""
-        return self.u8(self.u32(GAME + 0x3C0) + LEADER_ID)
+        return self.u8(GAME + LEADER_ID)
 
     def switch(self):
         """Put the next one of the party in front: some things only work for one of them, like locks for Rei."""

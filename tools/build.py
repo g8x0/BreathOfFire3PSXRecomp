@@ -45,7 +45,7 @@ def main():
     if a.step != "generate":
         # The debug build is the one tools/robot drives: full speed, with the toolkit's remote control in.
         options = ("-DPSX_RECOMP_UI=OFF", "-DPSX_DEBUG_TOOLS=" + ("ON" if a.mode == "debug" else "OFF"),
-                   "-DPSX_BUILD_MODE=" + a.mode,
+                   "-DPSX_BUILD_MODE=" + a.mode, "-DPSX_HOST_OSD=ON",
                    "-DCMAKE_BUILD_TYPE=" + ("Debug" if a.mode == "quick" else "Release"),
                    "-DPSXRECOMP_ROOT=" + ENGINE.as_posix(),
                    "-DPython3_EXECUTABLE=" + Path(sys.executable).as_posix())

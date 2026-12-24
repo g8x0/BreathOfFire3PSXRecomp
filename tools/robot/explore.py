@@ -10,6 +10,7 @@ import random
 import time
 from pathlib import Path
 
+import minigames
 from bof3 import WAYS, Stuck
 
 WAYS_FILE = Path(__file__).with_name("ways.json")
@@ -25,38 +26,62 @@ class Explorer:
         self.tried, self.visits, self.links, self.steps, self.lead = {}, {}, {}, [], 0
         self.guide, self.now = list(guide), None
         self.ways = {int(a): set(to) for a, to in json.loads(WAYS_FILE.read_text())["ways"].items()}
-        self.fresh = False
-        self.last = game.flags()
+        self.fresh, self.passed, self.idle, self.cannot, self.done = False, set(), 0, set(), -1
+        self.last, self.flips = game.flags(), {}
         self.start = time.time()
 
     def news(self, why):
         now = self.g.flags()
         changed = [i * 8 + b for i in range(len(now)) for b in range(8) if (now[i] ^ self.last[i]) >> b & 1]
+        self.last = now
+        for f in changed:                    # guards on patrol flip theirs all the time: not news
+            self.flips[f] = self.flips.get(f, 0) + 1
+        changed = [f for f in changed if self.flips[f] < 4]
         if not changed:
             return False
         s = self.g.state()
-        self.last = now
         self.tried.clear()
-        self.fresh = True
+        self.fresh, self.idle = True, 0
         self.steps.append(dict(frame=s["frame"], area=s["area"], scenario=s["scenario"], flags=changed, why=why))
         self.log(f"[{time.time() - self.start:4.0f}s] story {s['scenario']} flags "
                  f"{['%d.%d' % (f // 64, f % 64) if f < 1280 else 'e%d' % (f - 1280) for f in changed]} "
                  f"area {s['area']} at {s['x']},{s['y']} frame {s['frame']}: {why}")
         return True
 
+    def reached(self, i, step):
+        """Is this step of the guide done? By its flag, a byte of memory, or by standing in the area it leads to."""
+        if "flag" in step:
+            f = step["flag"]                 # "2.5", or "e39" for one of the event flags
+            n = 1280 + int(f[1:]) if f[0] == "e" else int(f.split(".")[0]) * 64 + int(f.split(".")[1])
+            return bool(self.last[n // 8] >> n % 8 & 1)
+        if i not in self.passed:
+            if "memory" in step:
+                address, mask = step["memory"]
+                done = self.g.u8(int(address, 16)) & mask == mask
+            else:
+                done = self.now is step and self.g.u16(0x80143F00) == step["to"]
+            if not done:
+                return False
+            self.passed.add(i)
+        return True
+
     def goal(self):
-        """The step the story wants next, or nothing. Steps before the last one done count as done."""
-        left = {}
-        for step in reversed(self.guide):
-            row, bit = map(int, step["flag"].split("."))
-            if self.last[row * 8 + bit // 8] >> bit % 8 & 1:
+        """The step the story wants next, or nothing. Steps before the last one done count as done. When nothing helps
+        for a long time it looks one or two steps further: a flag in the guide may be the wrong one."""
+        last = -1
+        while True:                          # flags far ahead can be set early: only believe the next ten
+            near = [i for i in range(last + 1, min(last + 11, len(self.guide))) if self.reached(i, self.guide[i])]
+            if not near:
                 break
-            left = step
-        if left is not self.now:
-            self.now = left
-            if left:
-                self.log(f"next: {left['flag']} in {left['areas']} {left.get('note', '')}")
-        return left
+            last = near[-1]
+        self.done = last
+        i = last + 1 + self.idle // 80 % 3
+        step = self.guide[i] if i < len(self.guide) else {}
+        if step is not self.now:
+            self.now = step
+            if step:
+                self.log(f"next: {step.get('flag', '-')} in {step['areas']} {step.get('note', '')}")
+        return step
 
     def far(self, goals):
         """How many doors lie between each area and the nearest of these."""
@@ -114,7 +139,7 @@ class Explorer:
                 cx, cy = i % ground.w, i // ground.w
                 key = area, "look", cx, cy, leader
                 sides = {(cx - dx, cy - dy): (dx, dy) for dx, dy in WAYS if (cx - dx, cy - dy) in reach}
-                if sides and key not in self.tried:
+                if sides and key not in self.tried and [cx, cy] not in step.get("avoid", ()):
                     out.append((100 + abs(cx - x) + abs(cy - y), key, sides))
         if not g.exits():                    # a field by the road: walk off its edge
             for side, (edge, way) in enumerate(((min(reach), (-1, 0)), (max(reach), (1, 0)),
@@ -137,16 +162,27 @@ class Explorer:
                 g.shot("stuck")
                 raise Stuck(f"no control after 30000 frames: {g.state()}")
             self.news("scene")
+        self.idle += 1
         x, y = g.spot()
         area = g.u16(0x80143F00)
         self.tried[area, "cell", int(x) // 8, int(y) // 8] = 1
         choices = self.options()
         step = self.goal()
-        g.answer = step.get("answer", 0) if area in step.get("areas", ()) else 0
-        if "leader" in step and area in step["areas"] and g.leader() != step["leader"]:
+        there = area in step.get("areas", ())
+        answer = step.get("answer", 0) if there else 0
+        g.answers, g.lose = answer if isinstance(answer, list) else [answer], there and "lose" in step
+        if there and "do" in step and self.tried.get((area, "do", step["do"]), 0) < 4:
+            key = area, "do", step["do"]
+            self.tried[key] = self.tried.get(key, 0) + 1
+            getattr(minigames, step["do"])(g)
+            if not g.state()["free"]:
+                g.play_on(30000)
+            return self.news(f"do {step['do']}"), key
+        if "leader" in step and area in step["areas"] and g.leader() != step["leader"] and id(step) not in self.cannot:
             for _ in range(3):
                 if g.switch() and g.leader() == step["leader"]:
                     return False, (area, "leader", g.leader())
+            self.cannot.add(id(step))
         if (not choices or choices[0][0] > 900) and self.lead < 3 and g.state()["party"] > 1 and not g.u8(0x80143F02) & 1:
             self.lead += 1                   # some things only work for one of the party
             if g.switch():
@@ -176,8 +212,13 @@ class Explorer:
                 way = (cx - nx, cy - ny) if (cx, cy) != (nx, ny) else None
                 if way:
                     g.push(way)
-                if g.state()["free"]:
-                    g.tap("CROSS", 3, 20)
+                if g.state()["free"]:        # "press": the leader's own action, for switches and bells
+                    g.tap("TRIANGLE" if "press" in step else "CROSS", 4, 20)
+                for way in () if way else WAYS:     # some places only notice a step across the middle of the cell
+                    if not g.state()["free"] or g.u16(0x80143F00) != area or not g.go(what[0]):
+                        break
+                    g.step(12, *WAYS[way])
+                    g.step(6)
         elif key[1] == "look":
             if g.go(*what):
                 x, y = g.spot()
@@ -205,6 +246,6 @@ class Explorer:
             self.turn()
             if self.fresh and self.g.state()["free"]:
                 self.fresh = False
-                f = self.steps[-1]["flags"][-1]
-                self.g.save(self.name if f >= 1280 else "%s-%d.%d" % (self.name, f // 64, f % 64))
+                self.goal()                  # one state for each step of the guide
+                self.g.save("%s-%03d" % (self.name, self.done + 1))
         (self.g.work / f"{self.name}.json").write_text(json.dumps(dict(steps=self.steps, links=self.links), indent=1))
