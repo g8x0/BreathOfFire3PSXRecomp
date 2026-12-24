@@ -46,6 +46,7 @@ class Stuck(RuntimeError):
 
 
 class Ground:
+    live = False                             # whether the marked cells carry current: the factory
     wide = False                             # Garr takes two by two cells, counted from the upper left one
 
     def room(self, at, floor):
@@ -95,6 +96,8 @@ class Ground:
                 ok = self.world and (here & 0xF0 in (0xA0, 0xC0) or n in self.bare) and low
             elif kind in (0x30, 0x40, 0xD0, 0xF0):       # 0xD0: moss on a roof, the party slides off it
                 ok = kind == 0xD0 and n in self.belts
+            elif kind == 0x80 and self.live:
+                ok = False                   # a circuit with current in it
             elif kind == 0x50:
                 ok = code == 0x52 and low
             elif kind == 0x70:
@@ -513,6 +516,8 @@ class Game:
             hp, ap, top, tap = struct.unpack("<HH4xHH", self.read(at + 0x14, 12))
             if top and (hp, ap) != (top, tap):
                 self.write(at + 0x14, struct.pack("<HH", top, tap))
+            if top and self.u16(GAME_MODE) == 2 and self.u16(at + 0x0C):
+                self.w16(at + 0x0C, 0)       # cured too: with somebody ill nobody can run
 
     def fight(self, frames=30000):
         """Everyone attacks until the battle is over."""
@@ -567,6 +572,7 @@ class Game:
         g.corners = struct.unpack(f"<{4 * w * h}b", self.read(0x80104030, 4 * w * h))
         g.lift = struct.unpack(f"<{w * h}b", self.read(0x80104000 + heights, w * h))
         g.shut, g.wide = self.shut(), self.leader() == 2
+        g.live = self.u16(AREA) == 140
         g.belts = minigames.belts(self)
         doors = [c for e in self.exits() for c in e["cells"]] if g.world else ()
         g.bare = {(i % w, i // w) for i, code in enumerate(g.codes) if g.world and code & 0xF0 == 0xA0 and

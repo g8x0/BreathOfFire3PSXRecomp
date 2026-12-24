@@ -16,6 +16,9 @@ from bof3 import SAVE, WAYS, Stuck
 WAYS_FILE = Path(__file__).with_name("ways.json")
 
 
+FIELDS = 20, 63, 64, 72, 73, 110, 124        # the open fields where one meets monsters of the world map
+
+
 class Explorer:
     def __init__(self, game, name="story", seed=1, log=print, guide=()):
         """`guide` says where the story goes on, step by step (story.json): `areas`, the `flag` that shows the step is
@@ -58,6 +61,8 @@ class Explorer:
         if i not in self.passed:
             if "item" in step:
                 done = step["item"] in self.g.read(SAVE + 0x774, 0x80)
+            elif "party" in step:
+                done = step["party"] in self.g.read(0x80144F5A, 3)
             elif "memory" in step:
                 address, mask, *value = step["memory"]
                 done = self.g.u8(int(address, 16)) & mask == (value or [mask])[0]
@@ -242,6 +247,8 @@ class Explorer:
                 raise Stuck(f"no control after 30000 frames: {g.state()}")
             self.news("scene")
         self.idle += 1
+        if g.cheat and self.idle % 10 == 1:
+            g.heal()
         x, y = g.spot()
         area = g.u16(0x80143F00)
         self.tried[area, "cell", int(x) // 8, int(y) // 8] = 1
@@ -250,6 +257,16 @@ class Explorer:
         there = area in step.get("areas", ())
         answer = step.get("answer", 0) if there else 0
         g.answers, g.lose = answer if isinstance(answer, list) else [answer], there and "lose" in step
+        if area in FIELDS and not there and self.tried.get((area, "edge"), 0) < 6:
+            self.tried[area, "edge"] = self.tried.get((area, "edge"), 0) + 1     # a meeting on the world map: any edge leads back to it
+            for _ in range(15):
+                g.step(60, "CIRCLE", *WAYS[(-1, 0)])
+                if g.u16(0x80143F00) != area or not g.state()["free"]:
+                    break
+            g.settle()
+            if g.u16(0x80143F00) != area:
+                del self.tried[area, "edge"]
+            return self.news("edge"), (area, "edge")
         near = next((c for c in step.get("from", ()) if tuple(c) in g.reach()), None)
         key = area, "do", step.get("do"), str(near)
         if there and "do" in step and (near or not step.get("from")) and self.tried.get(key, 0) < 4:

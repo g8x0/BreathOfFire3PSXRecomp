@@ -1144,17 +1144,154 @@ def off_portal(g):
     return g.play_on(30000)
 
 
-def nina(g):
-    """The camp menu on the world map again: Nina, first in its list, in for the third one."""
-    for _ in range(3):
-        if g.u8(0x80144F5C) == 8:
-            return
+def swap(g, who):
+    """The camp menu on the world map: this character in for the third one, wherever the list shows them."""
+    for ups in (2, 1, 0, 2, 1, 0):
+        if who in g.read(0x80144F5A, 3):
+            return True
         for name, wait in (("SQUARE", 90), ("RIGHT", 20), ("RIGHT", 20), ("RIGHT", 20), ("CROSS", 60), ("RIGHT", 20),
-                           ("CROSS", 60), ("DOWN", 30), ("DOWN", 30), ("CROSS", 30), ("RIGHT", 30), ("UP", 30), ("UP", 30),
-                           ("CROSS", 60)):
+                           ("CROSS", 60), ("DOWN", 30), ("DOWN", 30), ("CROSS", 30), ("RIGHT", 30),
+                           *[("UP", 30)] * ups, ("CROSS", 60)):
             g.tap(name, 3, wait)
         for _ in range(5):
             if g.state()["free"]:
                 break
             g.tap("TRIANGLE", 3, 60)
         g.step(120)
+    return False
+
+
+def nina(g):
+    return swap(g, 8)
+
+
+def momo(g):
+    return swap(g, 5)
+
+
+def rei(g):
+    return swap(g, 4)
+
+
+def wall(g):
+    """The cracked wall at the end of the factory's first hall: Momo blows it open."""
+    g.lead(5)
+    return use(g, (5, 13), (-1, 0), "TRIANGLE")
+
+
+def last_wall(g):
+    """The last cracked wall of the factory."""
+    door = next((e for e in g.exits() if (63, 5) in e["cells"]), None)
+    if door and not {(3, 7), (4, 7)} & g.reach() and not g.leave(door):
+        return False
+    g.lead(5)
+    return use(g, (3, 7), (-1, 0), "TRIANGLE")
+
+
+def circuits(g):
+    """The factory's live circuits: the first lever moves one block, a dash round to the second lifts the other,
+    and the way west stays open just long enough. From there a lower room leads to the north side."""
+    door = lambda cell: next(e for e in g.exits() if cell in e["cells"])
+    reach = g.reach()
+    if (84, 31) in reach and (70, 34) not in reach:
+        g.heal()                             # an ill companion slows everybody down
+        if not g.go((75, 34)):
+            return False
+        g.step(3, "LEFT", "UP")
+        g.step(2)
+        g.tap("CROSS", 3, 4)
+        if not dash(g, (75, 33), (73, 33), (73, 37), (78, 37), (78, 32), (80, 32), (80, 30), (84, 30), (84, 31)):
+            return False
+        g.step(3, "LEFT", "UP")
+        g.step(2)
+        g.tap("CROSS", 3, 10)
+        dash(g, (84, 30), (73, 30), (70, 30), (70, 33))
+        g.step(60)
+    for cell, inside in (((67, 35), (70, 34)), ((78, 59), (77, 60))):
+        if (inside in g.reach() or any(c in g.reach() for c in door(cell)["from"])) and not g.leave(door(cell)):
+            return False
+    return use(g, (93, 16), (-1, 0)) and use(g, (86, 7), (-1, 0))      # the current off, and the way to the console
+
+
+def console(g):
+    """The little robot of the factory. It copies every step the leader makes on the console's platform, so both
+    ways are planned together: to each of the three switches, then the leader walks off the platform."""
+    ways = {"UP": (0, -1), "RIGHT": (1, 0), "DOWN": (0, 1), "LEFT": (-1, 0)}
+    if not g.go((82, 11)):
+        return False
+    g.step(3, "LEFT", "UP")
+    g.step(2)
+    g.tap("CROSS", 3, 60)
+    for _ in range(40):
+        if g.u8(EVENT) == 0x29 and g.u8(EVENT + 1) == 2:
+            break
+        if g.state()["message"][:2] == [4, 3]:
+            g.tap("DOWN", 3, 12)             # Instructions, Activate, Quit
+        g.tap("CROSS", 3, 30)
+    ground = g.ground()
+    ground.live = False                      # the current does not hurt the robot
+    robot = lambda: next((round(p["x"]), round(p["y"])) for p in g.people() if p["slot"] == 1)
+    ground.shut.discard(robot())
+    lead = {}
+    for y in range(6, 14):
+        for x in range(78, 87):
+            lead[x, y] = {c[:2] for c in ground.steps((x, y, 0))} - {(85, 10), (85, 11)}
+
+    def plan(goal):
+        start = (tuple(int(c) for c in g.spot()), robot())
+        came, queue = {start: None}, [start]
+        for a, b in queue:
+            if b == goal:
+                route, at = [], (a, b)
+                while came[at]:
+                    key, at = came[at]
+                    route.append(key)
+                return route[::-1]
+            for key, (dx, dy) in ways.items():
+                n, m = (a[0] + dx, a[1] + dy), (b[0] + dx, b[1] + dy)
+                if n not in lead.get(a, ()):
+                    continue
+                if not (68 <= m[0] <= 80 and 6 <= m[1] <= 16 and m in {c[:2] for c in ground.steps((*b, 0))}):
+                    m = b
+                if (n, m) not in came:
+                    came[n, m] = key, (a, b)
+                    queue.append((n, m))
+
+    for goal, flag in (((73, 13), 99), ((71, 10), 100), ((71, 8), 101)):
+        for _ in range(80):
+            route = plan(goal)
+            if not route:
+                break
+            x, y = g.spot()
+            for _ in range(40):              # one step at a time
+                g.step(2, route[0])
+                if g.spot() != (x, y):
+                    break
+            g.step(30)
+        g.step(4, "LEFT")
+        g.step(8)
+        g.tap("TRIANGLE", 3, 90)
+        print(f"the robot at {robot()}: switch {flag} is {g.u8(FLAGS + 160 + flag // 8) >> flag % 8 & 1}")
+    for _ in range(4):                       # down the stairs: the console lets go
+        if not g.u8(FLAGS + 160 + 102 // 8) >> 102 % 8 & 1:
+            break
+        g.go((87, 10))
+        g.play_on(600)
+    return True
+
+
+def dash(g, *corners):
+    """Run along these corners without stopping: for ways that stay open only for a moment."""
+    from bof3 import WAYS
+    for n, (tx, ty) in enumerate(corners):
+        last = n + 1 == len(corners)
+        for _ in range(300):
+            x, y = g.spot()
+            dx, dy = tx - x, ty - y
+            if abs(dx) + abs(dy) < 0.1 or not last and max(abs(dx), abs(dy)) < 0.45:
+                break
+            way = ((dx > 0) - (dx < 0), 0) if abs(dx) >= abs(dy) else (0, (dy > 0) - (dy < 0))
+            g.step(2, "CIRCLE", *WAYS[way])
+            if not g.state()["free"]:
+                return False
+    return True
