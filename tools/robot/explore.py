@@ -194,7 +194,7 @@ class Explorer:
                 cx, cy = i % ground.w, i // ground.w
                 key = area, "look", cx, cy, leader
                 sides = {(cx - dx, cy - dy): (dx, dy) for dx, dy in WAYS if (cx - dx, cy - dy) in reach}
-                if area in minigames.BELTS and (cx, cy) in minigames.LEVERS[area]:
+                if area in minigames.BELTS and (cx, cy) in minigames.LEVERS.get(area, ()):
                     continue                 # pulled only on purpose
                 if sides and key not in self.tried and [cx, cy] not in step.get("avoid", ()):
                     out.append((100 + abs(cx - x) + abs(cy - y), key, sides))

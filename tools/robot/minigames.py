@@ -46,7 +46,9 @@ TRAPS = {48: {(x, y) for x in range(97, 107) for y in (13, 17, 21)}}
 
 # Conveyor belts: a box of cells, the way it carries, and the flag that turns it round.
 BELTS = {49: ((60, 32, 61, 50, 5, 2), (42, 20, 43, 30, 1, 2), (11, 9, 28, 10, 7, 2), (7, 17, 8, 25, 1, 3),
-              (2, 39, 3, 54, 1, 3), (11, 59, 23, 60, 3, 2), (28, 45, 39, 46, 7, 3))}
+              (2, 39, 3, 54, 1, 3), (11, 59, 23, 60, 3, 2), (28, 45, 39, 46, 7, 3)),
+         169: ((7, 3, 25, 4, 7, 0), (7, 7, 25, 8, 3, 0)),        # the space station: these two never turn round
+         171: ((7, 3, 19, 4, 7, 0), (7, 7, 19, 8, 3, 0))}
 
 # Levers that work again and again, and the way to face them.
 LEVERS = {49: {(9, 61): (0, -1), (28, 58): (0, -1), (4, 37): (-1, 0), (59, 52): (-1, 0), (46, 23): (-1, 0),
@@ -64,7 +66,7 @@ def belts(g, bits=None):
         return slide                         # the plant stands still later on
     ways, cells = {1: (0, -1), 3: (1, 0), 5: (0, 1), 7: (-1, 0)}, slide
     for x0, y0, x1, y1, facing, flag in BELTS.get(area, ()):
-        way = ways[facing ^ 4 if bits[flag] else facing]
+        way = ways[facing ^ 4 if bits.get(flag) else facing]
         cells.update({(x, y): way for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)})
     return cells
 
@@ -1357,3 +1359,199 @@ def desert(g):
             g.heal()
             g.w8(0x80144F57, 0xF0)                       # the water: without it the party's top health shrinks
     return g.play_on(30000)
+
+
+def rakda(g):
+    """The camp in the desert with everybody starving: Ryu's sword and the animal."""
+    g.lead(7)
+    return use(g, (24, 30), (1, 0), "TRIANGLE")
+
+
+def doors(g, *cells):
+    """Through these doors, one after another."""
+    for cell in cells:
+        door = next((e for e in g.exits() if cell in e["cells"]), None)
+        for _ in range(20):                      # a beam or a trap may push the party back: on again
+            if not door or g.leave(door):
+                break
+            g.play_on(600)
+            if g.cheat:
+                g.heal()
+        else:
+            door = None
+        if not door:
+            print(f"no way through the door {cell} from {g.spot()} in area {g.u16(0x80143F00)}")
+            return False
+    return True
+
+
+def computer(g):
+    """The old city: over the roofs to the computer that unlocks the station."""
+    if g.u16(0x80143F00) == 148:
+        if g.spot()[0] > 100 and g.spot()[1] > 45:
+            doors(g, (106, 64))
+        doors(g, (41, 49))
+    return doors(g, (20, 12), (101, 50), (62, 11), (21, 16)) and press(g, (104, 9), (-1, 0), 0)
+
+
+def platform(g):
+    """The old city: down from the roofs, the terminal in the station opens its door, then onto the platform."""
+    x, y = g.spot()
+    if x > 100 and y < 20:
+        doors(g, (116, 9))
+    if g.spot()[0] < 60 and (19, 28) not in g.reach():
+        doors(g, (19, 44))
+    if g.spot()[0] > 100:
+        if (115, 54) not in g.reach() and (114, 54) not in g.reach() or g.go((107, 60)):
+            press(g, (107, 60), (0, -1), 0)
+        doors(g, (116, 54))
+    g.go((19, 28))
+    return g.play_on(12000)
+
+
+def lifts(g):
+    """The space station: down to the maintenance deck, over it, and up again to the workers' area."""
+    if (35, 14) in g.reach():
+        press(g, (35, 14), (0, -1), 1)
+    if (18, 151) in g.reach():
+        press(g, (18, 151), (-1, 0), 0)
+    return doors(g, (8, 37))
+
+
+def release(g):
+    """The space station: the left one of the two terminals up the stairs opens the main entrance."""
+    if (20, 4) not in g.reach():
+        for way in (((152, 14),), ((69, 3), (152, 14)), ((10, 29), (69, 3), (152, 14))):
+            if any((e["from"] and set(map(tuple, e["from"])) & g.reach()) for e in g.exits() if way[0] in e["cells"]):
+                doors(g, *way)
+                break
+    return press(g, (20, 4), (-1, 0), 0)
+
+
+def sparks(g):
+    """The space station: straight over the sparking floor, which only hurts, and onto the lift behind it."""
+    if (34, 144) not in g.reach():
+        for way in (((28, 157),), ((30, 2),), ((13, 157), (30, 2)), ((14, 129), (30, 2))):
+            if any(set(map(tuple, e["from"])) & g.reach() for e in g.exits() if way[0] in e["cells"]) and way[0] != (28, 157):
+                doors(g, *way)
+                break
+    if not g.go((34, 144)):
+        return False
+    g.step(24, "LEFT", "UP")
+    for _ in range(40):                          # may we really go in? The first answer is yes
+        if g.u8(EVENT + 1) == 0x35:
+            break
+        g.tap("CROSS", 3, 30)
+    for _ in range(60):
+        if g.spot()[0] <= 19 or g.spot()[1] < 130:
+            break
+        g.heal()
+        g.step(16, "LEFT", "UP")
+    g.step(120)
+    return g.play_on(3000)
+
+
+def shell_lifts(g):
+    """The space station: up by one lift behind the sparks and down by the other, to the hall's upper door."""
+    if (26, 88) in g.reach():
+        doors(g, (32, 106), (19, 7), (30, 66))
+    if (13, 88) in g.reach():
+        press(g, (13, 88), (0, -1), 0)
+    return doors(g, (1, 143))
+
+
+def sleep_gas(g):
+    """The space station: look through the glass, then switch the gas off at the console."""
+    if g.u16(0x80143F00) != 197 and not doors(g, (2, 4)):
+        return False
+    if not g.go((5, 122)):                       # the talk at the glass stops the party once
+        g.play_on(4000)
+    return press(g, (4, 122), (0, -1), 0)
+
+
+def shells(g):
+    """The space station: take the card key in the chimera's hall and ride its lift to the chest with the shells."""
+    if g.u16(0x80143F00) != 197 and not doors(g, (1, 143)):
+        return False
+    press(g, (9, 114), (-1, 0), 0)               # the card key on the floor
+    if not g.go((4, 116)):
+        return False
+    g.step(20, "UP", "RIGHT")                    # onto the lift
+    g.step(300)
+    g.play_on(3000)
+    return doors(g, (5, 72)) and press(g, (36, 45), (0, -1), 0)
+
+
+def shells_back(g):
+    """The space station: all the way back from the chest to the deck with the coloured paths."""
+    if (30, 42) in g.reach() or (36, 45) in g.reach():
+        doors(g, (31, 40))
+        press(g, (3, 60), (0, -1), 0)            # the console calls the lift and rides it
+    if (13, 114) in g.reach():
+        doors(g, (14, 113))
+    if (10, 146) in g.reach() and g.go((10, 146)):
+        g.step(20, "UP", "RIGHT")                # this one is down here: just step on it
+        g.step(400)
+        g.play_on(3000)
+    if (16, 90) in g.reach():
+        doors(g, (15, 95), (36, 78), (29, 7))
+        press(g, (26, 88), (0, -1), 0)
+    return doors(g, (28, 157), (44, 2))
+
+
+def rei_and_momo(g):
+    """The space station's safe room: Rei in for the second one at the book, and the HE shells for Momo."""
+    if (98, 28) not in g.reach() and not doors(g, (10, 29), (69, 3), (147, 36)):
+        return False
+    for move in (("DOWN",), (), ("UP",), ("DOWN",)):
+        if 4 in g.read(0x80144F5A, 3):
+            break
+        g.go((98, 28))
+        g.step(6, "RIGHT", "DOWN")
+        g.step(2)
+        for _ in range(6):                       # talk until the question stands there
+            g.tap("CROSS", 3, 60)
+            if g.state()["message"][:2] == [4, 3]:
+                break
+        for name in ("CROSS", "DOWN", "CROSS", "RIGHT", *move, "CROSS"):
+            g.tap(name, 3, 240)
+        for _ in range(6):
+            if g.state()["free"]:
+                break
+            g.tap("TRIANGLE", 3, 90)
+    if 4 not in g.read(0x80144F5A, 3):
+        return False
+    if g.u8(0x80144CAA) != 75:                   # the menu: Equip, Opti, the third one
+        for name, wait in (("SQUARE", 120), ("RIGHT", 30), ("RIGHT", 30), ("CROSS", 60), ("RIGHT", 30), ("CROSS", 60),
+                           *[("DOWN", 30)] * list(g.read(0x80144F5A, 3)).index(5), ("CROSS", 60)):
+            g.tap(name, 3, wait)
+        for _ in range(6):
+            if g.state()["free"]:
+                break
+            g.tap("TRIANGLE", 3, 60)
+    return g.u8(0x80144CAA) == 75
+
+
+def vines(g):
+    """The space station's garden: Momo shoots the vines away with the HE shells."""
+    if (109, 41) in g.reach():
+        doors(g, (109, 42), (135, 37), (75, 11))
+    if g.u16(0x80143F00) == 168:
+        doors(g, (6, 37))
+    if (22, 8) in g.reach():
+        doors(g, (1, 11), (24, 37))
+    g.lead(5)
+    return use(g, (6, 33), (-1, 0), "TRIANGLE")  # from a few steps away: close by the plant bites
+
+
+def garden(g):
+    """The space station's garden: Rei opens the locked door, then on through the house to the other half."""
+    if (3, 33) in g.reach():
+        doors(g, (1, 33))
+    if (28, 74) in g.reach():
+        g.lead(4)
+        press(g, (28, 74), (0, -1), 0)
+        doors(g, (28, 73))
+    if (44, 14) in g.reach():
+        doors(g, (44, 15))
+    return doors(g, (1, 75))
