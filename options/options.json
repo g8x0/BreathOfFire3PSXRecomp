@@ -5,6 +5,7 @@
     { "id": "picture", "label": "Picture", "about": "How the 3D world, the sprites and the movies are drawn. As shipped, everything looks like the PlayStation." },
     { "id": "sound", "label": "Sound", "about": "Volume and sound quality." },
     { "id": "comfort", "label": "Comfort", "about": "Less waiting and fewer interruptions. As shipped, the game plays as it did on the PlayStation." },
+    { "id": "fixes", "label": "Fixes", "about": "Places where the game itself went wrong or is known to stop people. As shipped, nothing is changed." },
     { "id": "game", "label": "Game", "about": "Starting up, rewinding and other helpers." }
   ],
   "options": [
@@ -90,6 +91,15 @@
       "help": "How much money a battle gives.",
       "choices": [["none", "None"], ["1x", "Original"], ["2x", "2x"], ["4x", "4x"], ["8x", "8x"], ["16x", "16x"]] },
 
+    { "id": "fixes.desert_note", "page": "fixes", "label": "Desert of Death: the note", "kind": "choice", "store": "game", "default": "original",
+      "help": "The note in the tent says west where it should say east, so whoever follows it gets lost.",
+      "choices": [["original", "As printed"], ["right", "Put right"]] },
+    { "id": "fixes.desert_compass", "page": "fixes", "label": "Desert of Death: compass", "kind": "choice", "store": "game", "default": "off",
+      "help": "Shows which way you are facing while you cross the desert, and if you like which way the oasis is.",
+      "choices": [["off", "Off"], ["heading", "Facing"], ["oasis", "Facing and oasis"]] },
+    { "id": "fixes.desert_walk", "page": "fixes", "label": "Desert of Death: the walk", "kind": "choice", "store": "game", "default": "whole",
+      "help": "The whole crossing takes three nights. The short one starts near its end, with a full canteen.",
+      "choices": [["whole", "Whole"], ["short", "Short"]] },
     { "id": "video.fast_boot", "page": "game", "label": "Skip the start-up screen", "kind": "bool", "store": "settings", "default": "true",
       "help": "Goes straight to the game instead of the console's start-up screen." },
     { "id": "hotkeys.fast_forward_speed", "page": "game", "label": "Fast-forward speed", "kind": "choice", "number": true, "store": "settings", "default": "4",

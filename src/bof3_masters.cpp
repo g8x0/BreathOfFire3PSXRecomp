@@ -11,6 +11,8 @@
 #include "func_override.h"
 #include "mod_plugins.h"
 
+void bof3_fixes_field(CPUState *cpu);                  /* bof3_fixes.cpp */
+
 namespace {
 
 constexpr uint32_t kSave = 0x801448D8, kCharacters = kSave + 0x90, kSize = 0xA4;
@@ -87,6 +89,7 @@ bool formation_known(const Master &m) { return m.formation == kLangLyre ? bit(kL
 int s_waiting = 0;                                  /* one bit for each pupil who gets a lesson */
 
 int update_field(CPUState *cpu) {
+    bof3_fixes_field(cpu);
     if (!s_waiting) return 0;
     const int waiting = s_waiting;
     s_waiting = 0;

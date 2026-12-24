@@ -184,6 +184,7 @@
   {"areas": [21], "flag": "8.19", "at": [[73, 2], [74, 2]], "talk": [1], "note": "Go upstairs and talk to the woman in the room."},
   {"areas": [21], "flag": "8.20", "note": "Leave the room; the scene runs by itself."},
   {"areas": [43], "flag": "8.21", "at": [[32, 15], [33, 15], [34, 15], [35, 15], [36, 15], [37, 15], [32, 16], [33, 16], [34, 16], [35, 16], [36, 16], [37, 16]], "way": [115, 43], "boss": true, "note": "Go to the tower, choose the party and fight Mikba."},
+  {"areas": [70], "to": 16, "do": "cross", "way": [43, 115, 16, 70], "note": "Over the mountain towards Wyndia."},
   {"areas": [69], "flag": "9.0", "way": [45, 69], "note": "Go back towards Wyndia; the scene runs by itself."},
   {"areas": [69], "flag": "9.1", "note": "Keep going, the scene runs by itself."},
   {"areas": [49], "flag": "9.2", "at": [[39, 43], [40, 43], [41, 43], [42, 43], [43, 43], [39, 44], [40, 44], [41, 44], [42, 44], [43, 44], [39, 45], [40, 45], [41, 45], [42, 45], [43, 45], [39, 46], [40, 46], [41, 46], [42, 46], [43, 46], [39, 47], [40, 47], [41, 47], [42, 47], [43, 47]], "way": [69, 45, 65, 49], "note": "Go into the plant."},
