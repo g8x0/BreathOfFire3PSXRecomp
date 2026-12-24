@@ -15,6 +15,7 @@ extern "C" uint8_t *memory_get_ram_ptr(void);
 
 namespace {
 
+constexpr uint32_t kInitRuntime = 0x8014ACA0;     /* SYS_InitRuntime: once, when the game starts */
 constexpr uint32_t kCameraUpdate = 0x801527E4;    /* Camera_Update: runs every frame a map is on screen */
 constexpr uint32_t kDrawRing = 0x801530D0;        /* Area_CellDrawRing */
 constexpr uint32_t kProjectVisible = 0x8015A9A4;  /* Actor_ProjectVisible */
@@ -192,17 +193,17 @@ struct Drawer {
     }
 };
 
-bool have_packets() {
-    static bool asked = false;
-    if (!asked) {
-        asked = true;
-        for (uint32_t &arena : s_packets) arena = psx_mod_alloc_gpu_dma_memory(kPacket * kMostPackets, 16);
-    }
-    return s_packets[0] && s_packets[1];
+/* Taken once, before the game does anything, wide or not: a saved state only loads where the memory is laid out the same. */
+uint32_t s_sky_packets;
+int take_memory(CPUState *) {
+    if (s_sky_packets) return 0;
+    for (uint32_t &arena : s_packets) arena = psx_mod_alloc_gpu_dma_memory(kPacket * kMostPackets, 16);
+    s_sky_packets = psx_mod_alloc_gpu_dma_memory(kPacket * 64, 16);
+    return 0;
 }
 
 void draw_beyond(const CPUState *cpu, int32_t wide) {
-    if (!have_packets()) return;
+    if (!s_sky_packets) return;
     const uint32_t buffer = psx_mod_read_byte(kBuffer) & 1;
     const Map map;
     const Camera camera(cpu);
@@ -291,7 +292,7 @@ int draw_ring(CPUState *cpu) {
 /* The Desert of Death makes its own floor: rows of tiles from the camera's place, by which of 8 ways it looks. The game
  * leaves out those beyond the old picture; here they are drawn. */
 void draw_desert(const CPUState *cpu, int32_t wide) {
-    if (!have_packets()) return;
+    if (!s_sky_packets) return;
     const Camera camera(cpu);
     const Map map;
     const int way = ((half(kCameraAngle + 4) + 0x100) >> 9) & 7, slant = way & 1 ? 0 : 12;
@@ -416,10 +417,9 @@ int project_visible(CPUState *cpu) {
 
 /* One more piece of a strip of sky, this far to the side, drawn right after the piece itself. */
 void repeat_piece(uint32_t at, int32_t by) {
-    static uint32_t arena = 0, next = 0;
-    if (!arena) arena = psx_mod_alloc_gpu_dma_memory(kPacket * 64, 16);
-    if (!arena) return;
-    const uint32_t copy = arena + kPacket * (next++ % 64);
+    static uint32_t next = 0;
+    if (!s_sky_packets) return;
+    const uint32_t copy = s_sky_packets + kPacket * (next++ % 64);
     for (uint32_t i = 0; i < kPacket; i += 4) psx_mod_write_word(copy + i, psx_mod_read_word(at + i));
     for (uint32_t i = 8; i < kPacket; i += 8)
         psx_mod_write_half(copy + i, (uint16_t)(psx_mod_read_half(at + i) + (uint32_t)by));
@@ -472,6 +472,7 @@ int draw_list(CPUState *cpu) {
 
 struct Register {
     Register() {
+        func_override_add("bof3.wide.memory", kInitRuntime, take_memory, FO_CREDIT_SELF);
         func_override_add("bof3.wide.camera", kCameraUpdate, camera_update, FO_CREDIT_SELF);
         func_override_add("bof3.wide.shapes", kDrawOTag, draw_list, FO_CREDIT_SELF);
         func_override_add("bof3.wide.tiles", kDrawRing, draw_ring, FO_CREDIT_SELF);

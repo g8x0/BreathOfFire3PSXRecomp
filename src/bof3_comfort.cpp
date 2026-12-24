@@ -1,0 +1,106 @@
+/* Comfort: faster text and battles, more or fewer random battles, more experience and money. All of it is off as
+ * shipped, and then every function here lets the game's own code run untouched. Names are from bof3-decomp. */
+#include "bof3_options.h"
+#include "func_override.h"
+#include "mod_plugins.h"
+#include "cpu_state.h"
+
+namespace {
+
+constexpr uint32_t kGameMode = 0x80143B90;             /* 5: a battle */
+constexpr uint32_t kVSync = 0x80174700;                /* VSync(2) in SYS_Main paces the game: 30 steps a second */
+constexpr uint32_t kMain = 0x8014AAC8, kMainEnd = 0x8014ACA0;
+constexpr uint32_t kRunText = 0x8015083C;              /* UI_MessageRunScript: writes one letter */
+constexpr uint32_t kMessage = 0x801490A0;              /* g_UIMessageState: state, ..., flags at 4, count at 6 */
+constexpr uint32_t kCanStart = 0x801B3EB0;             /* Area_EncounterCanStart: asked after every step */
+constexpr uint32_t kThreshold = 0x80145FB8;            /* g_EncounterStepThreshold: steps until the next battle */
+constexpr uint32_t kBattle = 0x801462E0;               /* g_Battle: the first byte is the part of the battle */
+constexpr uint32_t kExpSplit = 0x801EECD0;             /* Battle_VictoryExpSplit: once, before anything is paid out */
+constexpr uint32_t kRewardExp = kBattle + 0x4C, kRewardZenny = kBattle + 0x50;
+
+/* The place of an option's value in its list, asked again only when something changed. */
+struct Choice {
+    const char *id;
+    unsigned seen = 0;
+    int at = 0;
+    int now() {
+        if (seen != bof3_options_generation) {
+            seen = bof3_options_generation;
+            at = bof3_option_index(id);
+        }
+        return at;
+    }
+};
+Choice s_battle_speed{"comfort.battle_speed"}, s_text{"comfort.text_speed"}, s_encounters{"comfort.encounters"},
+    s_exp{"comfort.exp"}, s_zenny{"comfort.zenny"};
+
+/* Faster battles: the game takes more steps in the same time. Music and sound keep their speed. Choosing commands and
+ * the screens after a battle, where one reads and presses, stay as they are. */
+int vsync(CPUState *cpu) {
+    static uint32_t turn = 0;
+    const int faster = s_battle_speed.now();
+    if (!faster || cpu->gpr[4] != 2 || cpu->gpr[31] < kMain || cpu->gpr[31] >= kMainEnd) return 0;
+    const uint8_t part = psx_mod_read_byte(kBattle);
+    if (psx_mod_read_byte(kGameMode) != 5 || part == 1 || part > 4) return 0;
+    ++turn;                                            /* twice: a step every blank; 3x: 3 in 2; 4x: 2 in 1 */
+    if ((faster == 2 && turn % 3 == 0) || (faster == 3 && turn % 2 == 0)) {
+        cpu->gpr[2] = 0;
+        return 1;
+    }
+    cpu->gpr[4] = 0;                                   /* only until the next blank */
+    return 0;
+}
+
+/* Faster text: more letters at once. Pauses, questions and page ends are the script's own and stay. */
+int run_text(CPUState *cpu) {
+    const int fast = s_text.now();
+    if (!fast) return 0;
+    for (int letters = fast == 1 ? 4 : 400; letters > 0; --letters) {
+        func_override_call_original(cpu);
+        const uint8_t state = psx_mod_read_byte(kMessage);
+        const bool slow = psx_mod_read_byte(kMessage + 5) & 1;  /* text the script itself slows down */
+        if (state == 1 && !slow && psx_mod_read_byte(kMessage + 6) <= 2) psx_mod_write_byte(kMessage, 0);
+        else if (state != 0) break;
+    }
+    return 1;
+}
+
+/* Random battles: the game counts steps up to a number it has rolled. That number is changed while it looks. */
+int can_start(CPUState *cpu) {
+    static const int kPercent[] = {0, 25, 50, 100, 200, 400};
+    const int percent = kPercent[s_encounters.now()];
+    if (percent == 100) return 0;
+    if (percent == 0) {
+        cpu->gpr[2] = 0;
+        return 1;
+    }
+    const uint32_t rolled = psx_mod_read_half(kThreshold);
+    if (!rolled) return 0;
+    uint32_t steps = rolled * 100 / percent;
+    if (!steps) steps = 1;
+    psx_mod_write_half(kThreshold, (uint16_t)steps);
+    func_override_call_original(cpu);
+    if (psx_mod_read_half(kThreshold) == steps) psx_mod_write_half(kThreshold, (uint16_t)rolled);
+    return 1;
+}
+
+/* What a battle pays. Magic is loaded to the same place at other times, so make sure the battle is over. */
+int exp_split(CPUState *) {
+    static const uint32_t kTimes[] = {0, 1, 2, 4, 8, 16};
+    if (psx_mod_read_byte(kGameMode) != 5 || psx_mod_read_byte(kBattle) != 5) return 0;
+    const uint32_t exp = kTimes[s_exp.now()], zenny = kTimes[s_zenny.now()];
+    if (exp != 1) psx_mod_write_word(kRewardExp, psx_mod_read_word(kRewardExp) * exp);
+    if (zenny != 1) psx_mod_write_word(kRewardZenny, psx_mod_read_word(kRewardZenny) * zenny);
+    return 0;
+}
+
+struct Register {
+    Register() {
+        func_override_add("bof3.comfort.battle", kVSync, vsync, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.text", kRunText, run_text, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.encounters", kCanStart, can_start, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.rewards", kExpSplit, exp_split, FO_CREDIT_SELF);
+    }
+} s_register;
+
+}  // namespace

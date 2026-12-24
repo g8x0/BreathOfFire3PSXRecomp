@@ -4,6 +4,7 @@
     { "id": "display", "label": "Display", "about": "The window and how the finished picture is shown." },
     { "id": "picture", "label": "Picture", "about": "How the 3D world, the sprites and the movies are drawn. As shipped, everything looks like the PlayStation." },
     { "id": "sound", "label": "Sound", "about": "Volume and sound quality." },
+    { "id": "comfort", "label": "Comfort", "about": "Less waiting and fewer interruptions. As shipped, the game plays as it did on the PlayStation." },
     { "id": "game", "label": "Game", "about": "Starting up, rewinding and other helpers." }
   ],
   "options": [
@@ -24,6 +25,8 @@
     { "id": "video.scanline_strength", "page": "display", "label": "Scanline strength", "kind": "choice", "number": true, "store": "settings", "default": "0.5",
       "help": "How dark the lines are.", "when": { "video.scanlines": ["true"] },
       "choices": [["0.25", "25%"], ["0.5", "50%"], ["0.75", "75%"], ["1", "100%"]] },
+    { "id": "video.integer_scaling", "page": "display", "label": "Whole-step size", "kind": "bool", "store": "settings", "default": "false",
+      "help": "Makes the picture 2, 3, 4... times as big and never in between, so all pixels are the same size. Leaves a black border." },
     { "id": "video.antialiasing", "page": "display", "label": "Smooth scaling", "kind": "bool", "store": "settings", "default": "false",
       "help": "Softens the finished picture when it is stretched to the window. Off keeps hard pixel edges." },
 
@@ -55,6 +58,22 @@
       "choices": [["0", "Off"], ["10", "10%"], ["20", "20%"], ["30", "30%"], ["40", "40%"], ["50", "50%"], ["60", "60%"], ["70", "70%"], ["80", "80%"], ["90", "90%"], ["100", "100%"]] },
     { "id": "audio.spu_hq", "page": "sound", "label": "Cleaner sound", "kind": "bool", "store": "settings", "default": "false",
       "help": "Mixes the music and sounds with more precision than the PlayStation did." },
+
+    { "id": "comfort.text_speed", "page": "comfort", "label": "Text speed", "kind": "choice", "store": "game", "default": "original",
+      "help": "How fast people talk. Pauses in a scene stay as they were written.",
+      "choices": [["original", "Original"], ["fast", "Fast"], ["instant", "Instant"]] },
+    { "id": "comfort.battle_speed", "page": "comfort", "label": "Battle speed", "kind": "choice", "store": "game", "default": "1x",
+      "help": "How fast attacks and magic play out. Choosing commands and the music keep their speed.",
+      "choices": [["1x", "Original"], ["2x", "2x"], ["3x", "3x"], ["4x", "4x"]] },
+    { "id": "comfort.encounters", "page": "comfort", "label": "Random battles", "kind": "choice", "store": "game", "default": "1x",
+      "help": "How often enemies attack while you walk. Bosses and battles of the story always happen.",
+      "choices": [["none", "None"], ["quarter", "A quarter"], ["half", "Half"], ["1x", "Original"], ["2x", "Twice"], ["4x", "4 times"]] },
+    { "id": "comfort.exp", "page": "comfort", "label": "Experience", "kind": "choice", "store": "game", "default": "1x",
+      "help": "How much experience a battle gives.",
+      "choices": [["none", "None"], ["1x", "Original"], ["2x", "2x"], ["4x", "4x"], ["8x", "8x"], ["16x", "16x"]] },
+    { "id": "comfort.zenny", "page": "comfort", "label": "Zenny", "kind": "choice", "store": "game", "default": "1x",
+      "help": "How much money a battle gives.",
+      "choices": [["none", "None"], ["1x", "Original"], ["2x", "2x"], ["4x", "4x"], ["8x", "8x"], ["16x", "16x"]] },
 
     { "id": "video.fast_boot", "page": "game", "label": "Skip the start-up screen", "kind": "bool", "store": "settings", "default": "true",
       "help": "Goes straight to the game instead of the console's start-up screen." },

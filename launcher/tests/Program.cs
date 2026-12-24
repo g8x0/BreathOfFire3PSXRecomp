@@ -146,7 +146,6 @@ try
         controller.Commit("play.hint", OptionValue.From(true));
         Check(File.ReadAllText(file) == "# game\n\n[later]\nthing = 5\n\n[play]\nspeed = 2\nhint=true\n", "and written, with the keys of a newer game kept: " + File.ReadAllText(file));
         Check(!File.ReadAllText(Path.Combine(folder, "settings.toml")).Contains("speed"), "not into settings.toml");
-        Check(!File.Exists(Path.Combine(root, "settings", "bof3.ini")), "no bof3.ini when no option needs one");
     }
 
     // ---- keybinds.ini

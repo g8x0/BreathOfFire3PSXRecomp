@@ -48,7 +48,8 @@ BELTS = {49: ((60, 32, 61, 50, 5, 2), (42, 20, 43, 30, 1, 2), (11, 9, 28, 10, 7,
 
 # Levers that work again and again, and the way to face them.
 LEVERS = {49: {(9, 61): (0, -1), (28, 58): (0, -1), (4, 37): (-1, 0), (59, 52): (-1, 0), (46, 23): (-1, 0),
-               (27, 35): (0, -1), (31, 41): (-1, 0), (33, 11): (0, -1), (73, 54): (0, -1)}}
+               (27, 35): (0, -1), (31, 41): (-1, 0), (33, 11): (0, -1), (73, 54): (0, -1)},
+          52: {(19, 21): (0, -1), (9, 32): (0, -1)}}       # the dump: moves the crates one can cross the belt on
 
 
 def belts(g, bits=None):
@@ -71,6 +72,11 @@ def lever(g, targets):
     turns = {(x, y): flag for x, y, flag in ((9, 61, 2), (28, 58, 2), (4, 37, 2), (59, 52, 2), (46, 23, 2),
                                             (27, 35, 3), (31, 41, 3), (33, 11, 3), (73, 54, 3))}
     levers, ground, x_y = LEVERS[g.u16(0x80143F00)], g.ground(), g.spot()
+    if g.u16(0x80143F00) == 52:              # no telling how the crates will lie: pull until the way is open
+        near = g.reach()
+        if any((x + dx, y + dy) in near for x, y in targets for dx, dy in ((0, 0), (0, 1), (0, -1), (1, 0), (-1, 0))):
+            return None
+        return next((c for c, way in levers.items() if (c[0] - way[0], c[1] - way[1]) in near), None)
     wanted = {(x + dx, y + dy) for x, y in targets for dx, dy in ((0, 0), (0, 1), (0, -1), (1, 0), (-1, 0))}
 
     def reach(spot, bits):
