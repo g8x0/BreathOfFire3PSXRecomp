@@ -1,5 +1,6 @@
 /* Notices: how much is still to be found on a map, a word before the one Flower Jewel is sold, and when a master has
  * something new to teach (that one is in bof3_masters.cpp). Names and numbers are from bof3-decomp. */
+#include "bof3_guide.h"
 #include "bof3_options.h"
 #include "cpu_state.h"
 #include "func_override.h"
@@ -19,7 +20,7 @@ constexpr uint32_t kBag = kSave + 0x774, kBagSize = 0x80;                 /* the
 constexpr int kAlways = 0xFF;                          /* never marked as taken: fills up again */
 constexpr int kFlowerJewel = 89;
 
-enum { FIELD = 2, SHOP = 7 };
+enum { TITLE = 0, FIELD = 2, SHOP = 7 };
 
 /* Maps nobody can come back to: the mine at the start, the manor's garden, rooms and roof, Wyndia's catacombs, the
  * arena during the Contest of Champions, and Ryu's dream. */
@@ -71,6 +72,23 @@ struct Register {
 
 } // namespace
 
+int bof3_things_left() {
+    return psx_mod_read_byte(kGameMode) == FIELD && !(psx_mod_read_byte(kWorldMap) & 1) ? left(psx_mod_read_half(kArea)) : -1;
+}
+
+/* A word on what to do, once the party stands on a map after the game was started or loaded. */
+static void where_was_i(int mode, bool walking) {
+    static int quiet = 0;
+    static bool told = false;
+    if (mode == TITLE) told = false;
+    quiet = walking ? quiet + 1 : 0;
+    if (told || quiet < 60) return;
+    told = true;
+    if (bof3_option_index("game.guide") != 2) return;
+    const std::string next = bof3_guide_next();
+    if (!next.empty()) host_osd_push(next.c_str(), 9000);
+}
+
 void bof3_notices_step() {
     const int mode = psx_mod_read_byte(kGameMode), map = psx_mod_read_half(kArea), say = bof3_option_index("comfort.treasure");
     if (mode == SHOP && !s_shop && say)
@@ -80,6 +98,7 @@ void bof3_notices_step() {
                 break;
             }
     s_shop = mode == SHOP;
+    where_was_i(mode, mode == FIELD && !psx_mod_read_half(kRequest));
     if (mode != FIELD || psx_mod_read_half(kRequest)) s_quiet = 0;
     else if (map != s_told && ++s_quiet >= 40) {       /* the party has walked freely for a moment */
         s_told = map;

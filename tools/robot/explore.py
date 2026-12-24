@@ -273,7 +273,7 @@ class Explorer:
         key = area, "do", step.get("do"), str(near)
         if there and "do" in step and (near or not step.get("from")) and self.tried.get(key, 0) < 4:
             self.tried[key] = self.tried.get(key, 0) + 1
-            step["did"] = getattr(minigames, step["do"])(g)
+            step["did"] = getattr(minigames, step["do"])(g) is not False
             if not g.state()["free"]:
                 g.play_on(30000)
             return self.news(f"do {step['do']}"), key

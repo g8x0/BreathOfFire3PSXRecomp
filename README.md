@@ -16,6 +16,7 @@
 - The mouse: point and click in every menu and in battle, hold to walk. Circle or cross for yes and back
 - Always run (or run twice as fast), a bag that keeps itself in order, experience for the characters who stay behind
 - Less flashing, filters for colour-blind players, brightness and colour, a soft glow, and old-screen looks
+- Field Guide in the settings menu: what to do next, where the dragon genes, masters and fish are, and what can be lost for good. It reads your own game
 - [Picture packs](docs/PICTURES.md) and [music packs](docs/MUSIC.md) made by players, and a jukebox with every song of the game
 - Clearer descriptions, treasure hints, help with the minigames, studying with masters from the menu
 

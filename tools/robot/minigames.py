@@ -134,7 +134,7 @@ def turn(g, way):
 def use(g, spot, way, button="CROSS"):
     """Stand on a cell, face a way and press: CROSS looks or talks, TRIANGLE is the leader's own action."""
     from bof3 import WAYS
-    if not g.go(spot):
+    if not g.go(spot) and not g.go((spot[0] - way[0], spot[1] - way[1])):    # on it, or before it when it is solid
         return False
     g.step(4, *WAYS[way])
     g.step(6)
@@ -213,13 +213,19 @@ def give(g, category, item):
 def machine(g):
     """The lighthouse: a Flame Chrysm goes into the machine."""
     give(g, 1, 71)
-    if not g.u8(FLAGS + 6 * 8 + 4) >> 5 & 1:
+    lit = lambda: g.u8(FLAGS + 6 * 8 + 4) >> 5 & 1
+    if not lit():
         use(g, (94, 52), (0, -1))
+    if not lit():
+        return False
     use(g, (93, 47), (0, -1))
 
 
 def needle(g):
     """The lighthouse console: a needle runs up and down; stop it in the middle when the light is nearest."""
+    if not g.u8(FLAGS + 6 * 8 + 4) >> 5 & 1:         # no chrysm in the machine yet: nothing to win
+        g.tap("CROSS", 2, 60)
+        return
     for _ in range(6000):
         if g.state()["free"] or g.state()["mode"] == "message":
             return
@@ -314,12 +320,14 @@ def cart(g):
         return False
     # Where the cart can stand, and which way it goes from there; a wrong stop sends it back to the start.
     stops = {(39, 83): (1, 0), (56, 83): (-1, 0), (51, 59): (0, 1), (33, 65): (1, 0), (28, 64): (0, -1)}
-    for _ in range(8):
+    for _ in range(16):
         at = next(((int(p["x"]), int(p["y"])) for p in g.people() if p["slot"] == 31), None)
         if at not in stops or event(29):
             break
         way = stops[at]
         if not line_up(g, (at[0] - 2 * way[0], at[1] - 2 * way[1])):
+            if not g.state()["free"]:
+                g.play_on(30000)             # a random battle on the way
             g.lead(2)
             continue
         g.step(60, *WAYS[way])

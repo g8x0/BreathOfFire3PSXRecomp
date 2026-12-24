@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "bof3_guide.h"
 #include "bof3_masters.h"
 #include "bof3_music.h"
 #include "bof3_options.h"
@@ -39,9 +40,9 @@ constexpr uint32_t kPanel = rgba(38, 32, 42, 240), kBar = rgba(24, 20, 28, 250),
 enum Act { NONE, UP, DOWN, LEFT, RIGHT, OK, BACK, PREV, NEXT, SAVE, TOGGLE };
 
 struct Row {
-    enum Kind { OPTION, ACTION, SLOT, PUPIL, SONG } kind = ACTION;
+    enum Kind { OPTION, ACTION, SLOT, PUPIL, SONG, GUIDE } kind = ACTION;
     const Bof3Option *option = nullptr;
-    int number = 0;                     /* what an action does, or which slot */
+    int number = 0;                     /* what an action does, which slot, or which list of the guide */
     std::string label, value;
     std::string help;
     bool live = true;
@@ -56,6 +57,7 @@ struct Menu {
     SDL_Window *window = nullptr;
     std::atomic<bool> open{false};
     bool dirty = true, restart = false, pad = false;   /* pad: the last input came from a controller */
+    int list = 0;                       /* the list of the guide that is open */
     int page = 0, row = 0, top = 0, shown = 1;   /* page 0 is the game page, the last one is the save states */
     std::vector<Row> rows;
     std::string note;
@@ -76,12 +78,13 @@ struct Menu {
     int tex_w = 0, tex_h = 0;
 } m;
 
-int page_count() { return bof3_page_count() + (bof3_masters_on() ? 4 : 3); }
+int page_count() { return bof3_page_count() + 3 + bof3_masters_on() + bof3_guide_on(); }
 int slots_page() { return page_count() - 1; }
 int jukebox_page() { return slots_page() - 1; }
+int guide_page() { return bof3_guide_on() ? jukebox_page() - 1 : -1; }
 int masters_page() { return bof3_masters_on() ? bof3_page_count() + 1 : -1; }
 const char *page_label(int p) {
-    return p == 0 ? "Menu" : p == slots_page() ? "Saves" : p == masters_page() ? "Masters" : p == jukebox_page() ? "Jukebox" : bof3_page_label(p - 1);
+    return p == 0 ? "Menu" : p == slots_page() ? "Saves" : p == masters_page() ? "Masters" : p == guide_page() ? "Guide" : p == jukebox_page() ? "Jukebox" : bof3_page_label(p - 1);
 }
 
 /* ---- values ---- */
@@ -146,6 +149,12 @@ void build() {
             m.rows.push_back(r);
         }
         if (m.rows.empty()) action(0, "Not now", "Masters can be changed while the party walks around, not in battles, scenes or shops.", false);
+    } else if (m.page == guide_page()) {
+        if (m.list) { Row r; r.kind = Row::GUIDE; r.label = "Back to the guide"; m.rows.push_back(r); }
+        for (const Bof3GuideRow &g : bof3_guide_rows(m.list)) {
+            Row r; r.kind = Row::GUIDE; r.number = g.open; r.label = (m.list ? "  " : "") + g.label; r.value = g.value; r.help = g.help; r.live = g.live;
+            m.rows.push_back(r);
+        }
     } else if (m.page == jukebox_page()) {
         const int chosen = bof3_jukebox_song(), now = bof3_song_now();
         for (int i = 0; i <= bof3_song_count(); ++i) {
@@ -342,11 +351,19 @@ void ask(const std::string &text, int kind, int slot = 0) { m.question = text; m
 void show(bool open) {
     if (open == m.open) return;
     m.note.clear(); m.question.clear(); m.held = NONE; m.stick_x = m.stick_y = 0;
-    if (open) { m.page = 0; m.row = m.top = 0; m.thumb_slot = -1; build(); }
+    if (open) { m.page = 0; m.row = m.top = m.list = 0; m.thumb_slot = -1; build(); }
     m.open = open;
     m.host->set_paused(open ? 1 : 0);
 }
-void go_page(int page) { m.page = (page + page_count()) % page_count(); m.row = m.top = 0; m.note.clear(); m.thumb_slot = -1; build(); }
+void go_page(int page) { m.page = (page + page_count()) % page_count(); m.row = m.top = m.list = 0; m.note.clear(); m.thumb_slot = -1; build(); }
+void open_list(int list) {
+    const int from = m.list;
+    m.list = list; m.row = m.top = 0; m.note.clear();
+    build();
+    for (int i = 0; !list && i < (int)m.rows.size(); ++i)
+        if (m.rows[i].number == from) m.row = i;
+    if (list && m.rows.size() > 1) m.row = 1;
+}
 enum { ASK_LOAD = 100, ASK_SAVE, ASK_MASTER };
 
 void turn_master(Row &r, int by) {
@@ -397,7 +414,7 @@ void act(Act a) {
     case DOWN: if (count) { m.row = (m.row + 1) % count; m.note.clear(); } break;
     case PREV: go_page(m.page - 1); break;
     case NEXT: go_page(m.page + 1); break;
-    case BACK: if (m.page == 0) show(false); else go_page(0); break;
+    case BACK: if (m.list) open_list(0); else if (m.page == 0) show(false); else go_page(0); break;
     case TOGGLE: show(false); break;
     case LEFT: case RIGHT:
         if (count && m.rows[m.row].kind == Row::OPTION) change(m.rows[m.row], a == LEFT ? -1 : 1);
@@ -413,6 +430,9 @@ void act(Act a) {
                 if (bof3_master_learn(r.pupil.who)) m.note = "Learned when you go back to the game.";
             } else ask(r.pupil.master < 0 ? "Study with " + bof3_master_name(r.pick) + "?"
                                           : "Leave " + bof3_master_name(r.pupil.master) + "? The levels studied there start over.", ASK_MASTER);
+        } else if (r.kind == Row::GUIDE) {
+            if (m.list && !m.row) open_list(0);
+            else if (r.number) open_list(r.number);
         } else if (r.kind == Row::SONG) {
             if (!r.live) break;
             bof3_jukebox_play(r.number);
