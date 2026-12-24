@@ -160,6 +160,9 @@ class Explorer:
             best = min((far_off.get(e["to"], 99) for e in exits if e["to"] != area), default=99)
             targets = [c for e in exits if e["to"] != area and far_off.get(e["to"], 99) == best < 99 for c in e["cells"]]
         rooms = self.rooms(area, exits, reach, targets)
+        if targets and area in minigames.BELTS and (pull := minigames.lever(g, targets)):
+            dx, dy = minigames.LEVERS[area][pull]
+            out.append((-2900, (area, "look", *pull, "lever"), {(pull[0] - dx, pull[1] - dy): (dx, dy)}))
         for n, e in enumerate(exits):
             back = ((1, 0), (-1, 0)) if e["tall"] else ((0, 1), (0, -1))
             if any((c[0] + dx, c[1] + dy) in reach for c in e["cells"] for dx, dy in (*back, (0, 0))):
@@ -181,6 +184,8 @@ class Explorer:
                 cx, cy = i % ground.w, i // ground.w
                 key = area, "look", cx, cy, leader
                 sides = {(cx - dx, cy - dy): (dx, dy) for dx, dy in WAYS if (cx - dx, cy - dy) in reach}
+                if (cx, cy) in minigames.LEVERS.get(area, {}):
+                    continue                 # pulled only on purpose
                 if sides and key not in self.tried and [cx, cy] not in step.get("avoid", ()):
                     out.append((100 + abs(cx - x) + abs(cy - y), key, sides))
         if not exits:                        # a field by the road: walk off its edge

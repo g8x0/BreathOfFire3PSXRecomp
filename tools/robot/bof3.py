@@ -65,6 +65,8 @@ class Ground:
         here = self.code(x, y)
         for facing, (dx, dy) in ((1, (0, -1)), (3, (1, 0)), (5, (0, 1)), (7, (-1, 0))):
             n = x + dx, y + dy
+            if self.belts.get((x, y), (dx, dy)) != (dx, dy):
+                continue                     # on a belt there is only one way
             if n in self.shut or not (0 <= n[0] < self.w and 0 <= n[1] < self.h):
                 continue
             code, kind = self.code(*n), self.code(*n) & 0xF0
@@ -78,7 +80,7 @@ class Ground:
             elif kind == 0xA0:               # places on the world map can be stood on
                 ok = self.world and here & 0xF0 in (0xA0, 0xC0) and low
             elif kind in (0x30, 0x40, 0xD0, 0xF0):       # 0xD0: moss on a roof, the party slides off it
-                ok = False
+                ok = kind == 0xD0 and n in self.belts
             elif kind == 0x50:
                 ok = code == 0x52 and low
             elif kind == 0x70:
@@ -525,6 +527,7 @@ class Game:
         g.corners = struct.unpack(f"<{4 * w * h}b", self.read(0x80104030, 4 * w * h))
         g.lift = struct.unpack(f"<{w * h}b", self.read(0x80104000 + heights, w * h))
         g.shut = self.shut()
+        g.belts = minigames.belts(self)
         for p in self.people():          # with the half cells they cover
             if p["slot"] < 30 and not p["flags"] & 0x40:
                 for dx in (0, 0.99) if p["x"] % 1 else (0,):
@@ -592,6 +595,9 @@ class Game:
             else:
                 self.step(4, *WAYS[way])
             if not self.state()["free"]:
+                if self.ride():
+                    self.climbed = True      # a belt took the party along: plan the rest of the way anew
+                    return False
                 return None
             now = self.spot()
             if abs(now[0] - x) + abs(now[1] - y) < 0.05:
@@ -603,6 +609,17 @@ class Game:
             else:
                 blocked = 0
         return False
+
+    def ride(self):
+        """Wait while a belt carries the party. True when it did."""
+        belts, on = minigames.belts(self), False
+        for _ in range(120):
+            s = self.state()
+            if s["free"] or (s["x"], s["y"]) not in belts and not s["walk"] & 7:
+                break
+            on = True
+            self.step(10)
+        return on
 
     def ladder(self, way):
         """A ladder two cells wide is only climbed from its middle. True when that moved the party."""
@@ -641,6 +658,7 @@ class Game:
                 continue
             corners = [c for i, c in enumerate(way) if i + 1 == len(way) or i == 0 or
                        (way[i + 1][0] - c[0], way[i + 1][1] - c[1]) != (c[0] - way[i - 1][0], c[1] - way[i - 1][1])]
+            self.ride()
             x, y = self.spot()
             if (x % 1 or y % 1) and way:         # standing between two cells: line up first, or corners catch
                 if self.drive(int(x), int(y)) is None:

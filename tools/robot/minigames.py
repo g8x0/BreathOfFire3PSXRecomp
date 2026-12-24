@@ -42,6 +42,64 @@ POSTS = {(x, y) for x in range(36, 41) for y in (75, 76)} | {(x, y) for x in (52
 TRAPS = {48: {(x, y) for x in range(97, 107) for y in (13, 17, 21)}}
 
 
+# Conveyor belts: a box of cells, the way it carries, and the flag that turns it round.
+BELTS = {49: ((60, 32, 61, 50, 5, 2), (42, 20, 43, 30, 1, 2), (11, 9, 28, 10, 7, 2), (7, 17, 8, 25, 1, 3),
+              (2, 39, 3, 54, 1, 3), (11, 59, 23, 60, 3, 2), (28, 45, 39, 46, 7, 3))}
+
+# Levers that work again and again, and the way to face them.
+LEVERS = {49: {(9, 61): (0, -1), (28, 58): (0, -1), (4, 37): (-1, 0), (59, 52): (-1, 0), (46, 23): (-1, 0),
+               (27, 35): (0, -1), (31, 41): (-1, 0), (33, 11): (0, -1), (73, 54): (0, -1)}}
+
+
+def belts(g, bits=None):
+    """The belts of this map that run now: cell -> the step it carries to. `bits`: with other flags than now."""
+    area = g.u16(0x80143F00)
+    now = lambda flag: g.u8(FLAGS + 160 + flag // 8) >> flag % 8 & 1
+    bits = {f: now(f) for f in (2, 3)} if bits is None else bits
+    slide = {(x, y): (1, 0) for x in range(34, 39) for y in (19, 20, 21)} if area == 49 else {}  # a slope, down only
+    if area == 49 and (g.u8(FLAGS + 9 * 8 + 37 // 8) >> 37 % 8 & 1 or g.u8(FLAGS + 5 * 8 + 58 // 8) >> 58 % 8 & 1):
+        return slide                         # the plant stands still later on
+    ways, cells = {1: (0, -1), 3: (1, 0), 5: (0, 1), 7: (-1, 0)}, slide
+    for x0, y0, x1, y1, facing, flag in BELTS.get(area, ()):
+        way = ways[facing ^ 4 if bits[flag] else facing]
+        cells.update({(x, y): way for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)})
+    return cells
+
+
+def lever(g, targets):
+    """On belts: the lever to pull next so that one of these cells can be walked to, or None."""
+    turns = {(x, y): flag for x, y, flag in ((9, 61, 2), (28, 58, 2), (4, 37, 2), (59, 52, 2), (46, 23, 2),
+                                            (27, 35, 3), (31, 41, 3), (33, 11, 3), (73, 54, 3))}
+    levers, ground, x_y = LEVERS[g.u16(0x80143F00)], g.ground(), g.spot()
+    wanted = {(x + dx, y + dy) for x, y in targets for dx, dy in ((0, 0), (0, 1), (0, -1), (1, 0), (-1, 0))}
+
+    def reach(spot, bits):
+        ground.belts = belts(g, {2: bits & 1, 3: bits >> 1})
+        start = (*spot, ground.floors.get(spot, 0))
+        seen, queue = {start}, [start]
+        for at in queue:
+            for n in ground.steps(at):
+                if n not in seen:
+                    seen.add(n)
+                    queue.append(n)
+        return {n[:2] for n in seen}
+
+    now = g.u8(FLAGS + 160) >> 2 & 3
+    first = (int(x_y[0]), int(x_y[1])), now
+    todo, seen = [(first, None)], {first}
+    for (spot, bits), pulled in todo:
+        here = reach(spot, bits)
+        if here & wanted:
+            return pulled
+        for c, way in levers.items():
+            front = c[0] - way[0], c[1] - way[1]
+            to = front, bits ^ (1 if turns[c] == 2 else 2)
+            if front in here and to not in seen:
+                seen.add(to)
+                todo.append((to, pulled or c))
+    return None
+
+
 def guarded(g):
     return g.u16(0x80143F00) == 26 and g.u8(0x80146870) == 2
 
