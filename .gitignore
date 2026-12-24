@@ -83,3 +83,5 @@ psx_last_run_report.json
 psx_freeze_heartbeat.json
 /keybinds.ini
 /.cache/
+/stats.json*
+/speedrun/

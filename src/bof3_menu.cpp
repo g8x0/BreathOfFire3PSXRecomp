@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "bof3_guide.h"
+#include "bof3_lifetime.h"
 #include "bof3_masters.h"
 #include "bof3_music.h"
 #include "bof3_options.h"
@@ -43,7 +44,7 @@ struct Row {
     enum Kind { OPTION, ACTION, SLOT, PUPIL, SONG, GUIDE } kind = ACTION;
     const Bof3Option *option = nullptr;
     int number = 0;                     /* what an action does, which slot, or which list of the guide */
-    std::string label, value;
+    std::string label, value, middle;
     std::string help;
     bool live = true;
     Bof3Pupil pupil;
@@ -74,17 +75,18 @@ struct Menu {
     std::vector<unsigned> thumb;
     int thumb_slot = -1;
     /* GL */
-    GLuint program = 0, vao = 0, texture = 0;
+    GLuint program = 0, vao = 0, texture = 0, clock = 0;
     int tex_w = 0, tex_h = 0;
 } m;
 
-int page_count() { return bof3_page_count() + 3 + bof3_masters_on() + bof3_guide_on(); }
+int page_count() { return bof3_page_count() + 3 + bof3_masters_on() + bof3_guide_on() + bof3_stats_page_on(); }
 int slots_page() { return page_count() - 1; }
 int jukebox_page() { return slots_page() - 1; }
-int guide_page() { return bof3_guide_on() ? jukebox_page() - 1 : -1; }
+int stats_page() { return bof3_stats_page_on() ? jukebox_page() - 1 : -1; }
+int guide_page() { return bof3_guide_on() ? jukebox_page() - 1 - bof3_stats_page_on() : -1; }
 int masters_page() { return bof3_masters_on() ? bof3_page_count() + 1 : -1; }
 const char *page_label(int p) {
-    return p == 0 ? "Menu" : p == slots_page() ? "Saves" : p == masters_page() ? "Masters" : p == guide_page() ? "Guide" : p == jukebox_page() ? "Jukebox" : bof3_page_label(p - 1);
+    return p == 0 ? "Menu" : p == slots_page() ? "Saves" : p == masters_page() ? "Masters" : p == guide_page() ? "Guide" : p == stats_page() ? "Stats" : p == jukebox_page() ? "Jukebox" : bof3_page_label(p - 1);
 }
 
 /* ---- values ---- */
@@ -149,10 +151,11 @@ void build() {
             m.rows.push_back(r);
         }
         if (m.rows.empty()) action(0, "Not now", "Masters can be changed while the party walks around, not in battles, scenes or shops.", false);
-    } else if (m.page == guide_page()) {
-        if (m.list) { Row r; r.kind = Row::GUIDE; r.label = "Back to the guide"; m.rows.push_back(r); }
-        for (const Bof3GuideRow &g : bof3_guide_rows(m.list)) {
-            Row r; r.kind = Row::GUIDE; r.number = g.open; r.label = (m.list ? "  " : "") + g.label; r.value = g.value; r.help = g.help; r.live = g.live;
+    } else if (m.page == guide_page() || m.page == stats_page()) {
+        const bool guide = m.page == guide_page();
+        if (m.list) { Row r; r.kind = Row::GUIDE; r.label = guide ? "Back to the guide" : "Back to the numbers"; m.rows.push_back(r); }
+        for (const Bof3GuideRow &g : guide ? bof3_guide_rows(m.list) : bof3_stats_rows(m.list)) {
+            Row r; r.kind = Row::GUIDE; r.number = g.open; r.label = (m.list ? "  " : "") + g.label; r.value = g.value; r.help = g.help; r.live = g.live; r.middle = g.middle;
             m.rows.push_back(r);
         }
     } else if (m.page == jukebox_page()) {
@@ -297,6 +300,7 @@ void paint(int fb_w, int fb_h) {
             const std::string v = on && (r.kind == Row::OPTION || r.kind == Row::PUPIL) && r.live ? "< " + r.value + " >" : r.value;
             write(right - width(v), y + 4, v, c);
         }
+        if (!r.middle.empty()) write(right - 96 - width(r.middle), y + 4, r.middle, c);
     }
     if (m.top > 0) write(right + 2, kHead, "^", kStone);
     if (m.top + m.shown < (int)m.rows.size()) write(right + 2, kHead + (m.shown - 1) * kRowHeight + 6, "v", kStone);
@@ -662,17 +666,8 @@ void test_keys() {
 }
 #endif
 
-void on_draw(void *, int fb_w, int fb_h) {
-#if !defined(PSX_NO_DEBUG_TOOLS)
-    test_keys();
-#endif
-    if (!m.open || fb_w <= 0 || fb_h <= 0) return;
-    std::lock_guard<std::mutex> lock(m.mutex);
-    if (m.held != NONE && SDL_GetTicks() >= m.repeat_at) { act(m.held); m.repeat_at = SDL_GetTicks() + 90; }
-    static int last_w = 0, last_h = 0;
-    const bool redraw = m.dirty || fb_w != last_w || fb_h != last_h;
-    if (redraw) { paint(fb_w, fb_h); last_w = fb_w; last_h = fb_h; m.dirty = false; }
-
+/* A picture over the frame; x and y are its lower left corner. Leaves OpenGL as it was. */
+void blit(GLuint tex, const std::vector<uint32_t> &px, int w, int h, int scale, int x, int y, bool upload) {
     GLint program, vao, active, texture, sampler, unpack, row, align, view[4], src, dst, src_a, dst_a, eq, eq_a;
     glGetIntegerv(GL_CURRENT_PROGRAM, &program); glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
     glGetIntegerv(GL_ACTIVE_TEXTURE, &active); p_glActiveTexture(GL_TEXTURE0);
@@ -691,17 +686,17 @@ void on_draw(void *, int fb_w, int fb_h) {
     glEnable(GL_BLEND);
     p_glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
     p_glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
-    glBindTexture(GL_TEXTURE_2D, m.texture); p_glBindSampler(0, 0);
-    if (redraw) {
+    glBindTexture(GL_TEXTURE_2D, tex); p_glBindSampler(0, 0);
+    if (upload) {
         p_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
         glPixelStorei(GL_UNPACK_ROW_LENGTH, 0); glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m.w, m.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, m.px.data());
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
-    glViewport(0, fb_h - m.h * m.scale, m.w * m.scale, m.h * m.scale);
+    glViewport(x, y, w * scale, h * scale);
     p_glUseProgram(m.program); p_glUniform1i(p_glGetUniformLocation(m.program, "t"), 0);
     p_glBindVertexArray(m.vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -717,6 +712,47 @@ void on_draw(void *, int fb_w, int fb_h) {
     p_glActiveTexture((GLenum)active);
 }
 
+/* The clock of the speedrun timer, in its corner of the picture. */
+void draw_clock(int fb_w, int fb_h) {
+    static std::string was;
+    static int cw = 0, ch = 0;
+    static std::vector<uint32_t> px;
+    const auto lines = bof3_timer_lines();
+    if (lines.empty()) return;
+    const int scale = std::max(1, (fb_h + 60) / 300), corner = bof3_timer_corner();
+    std::string now;
+    for (const auto &l : lines) now += l.text + (char)('0' + l.tone);
+    const bool fresh = now != was || !m.clock;
+    if (fresh) {
+        was = now;
+        if (!m.clock) glGenTextures(1, &m.clock);
+        cw = 0; ch = (int)lines.size() * 11 + 7;
+        for (const auto &l : lines) cw = std::max(cw, width(l.text) + 12);
+        std::swap(px, m.px); std::swap(cw, m.w); std::swap(ch, m.h);
+        m.px.assign((size_t)m.w * m.h, rgba(0, 0, 0, 176));
+        static constexpr uint32_t kTones[] = {kText, kDim, kGold, rgba(112, 224, 128), rgba(255, 136, 104)};
+        for (size_t i = 0; i < lines.size(); ++i) write(m.w - 6 - width(lines[i].text), 5 + 11 * (int)i, lines[i].text, kTones[lines[i].tone]);
+        std::swap(px, m.px); std::swap(cw, m.w); std::swap(ch, m.h);
+    }
+    const int gap = 6 * scale;
+    blit(m.clock, px, cw, ch, scale, corner & 1 ? gap : fb_w - gap - cw * scale, corner & 2 ? gap : fb_h - gap - ch * scale, fresh);
+}
+
+void on_draw(void *, int fb_w, int fb_h) {
+#if !defined(PSX_NO_DEBUG_TOOLS)
+    test_keys();
+#endif
+    if (fb_w <= 0 || fb_h <= 0) return;
+    std::lock_guard<std::mutex> lock(m.mutex);
+    if (!m.open) { draw_clock(fb_w, fb_h); return; }
+    if (m.held != NONE && SDL_GetTicks() >= m.repeat_at) { act(m.held); m.repeat_at = SDL_GetTicks() + 90; }
+    static int last_w = 0, last_h = 0;
+    const bool redraw = m.dirty || fb_w != last_w || fb_h != last_h;
+    if (redraw) { paint(fb_w, fb_h); last_w = fb_w; last_h = fb_h; m.dirty = false; }
+
+    blit(m.texture, m.px, m.w, m.h, m.scale, 0, fb_h - m.h * m.scale, redraw);
+}
+
 int on_attach(void *, void *window, void *, const PsxMenuHost *host) {
     if (!load_gl()) return 0;
     std::lock_guard<std::mutex> lock(m.mutex);
@@ -730,7 +766,9 @@ void on_detach(void *) {
     if (m.program) p_glDeleteProgram(m.program);
     if (m.vao) p_glDeleteVertexArrays(1, &m.vao);
     if (m.texture) glDeleteTextures(1, &m.texture);
-    m.program = m.vao = m.texture = 0;
+    if (m.clock) glDeleteTextures(1, &m.clock);
+    m.program = m.vao = m.texture = m.clock = 0;
+    bof3_lifetime_close();
     m.host = nullptr; m.open = false;
 }
 int is_open(void *) { return m.open ? 1 : 0; }

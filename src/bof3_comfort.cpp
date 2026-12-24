@@ -1,5 +1,6 @@
 /* Comfort: faster text and battles, more or fewer random battles, enemy HP, more experience and money. All of it is off as
  * shipped, and then every function here lets the game's own code run untouched. Names are from bof3-decomp. */
+#include "bof3_lifetime.h"
 #include "bof3_music.h"
 #include "bof3_options.h"
 #include "func_override.h"
@@ -145,6 +146,7 @@ int vsync(CPUState *cpu) {
     bof3_fixes_step();
     bof3_definitive_step();
     bof3_notices_step();
+    bof3_lifetime_step();
     static uint8_t was = 0;
     const uint8_t mode = psx_mod_read_byte(kGameMode);
     if (mode != was && (mode == 3 || mode == 5 || mode == 7) && s_bag.now()) sort_bag();

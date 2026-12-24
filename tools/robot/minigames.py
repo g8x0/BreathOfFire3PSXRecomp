@@ -418,12 +418,30 @@ def rocks(g):
     return out
 
 
+def clear(g, rock, way):
+    """Whether no follower stands where the rock will roll: it breaks on them."""
+    x, y = rocks(g)[rock]
+    for i in range(1, g.u8(0x80146254)):
+        fx, fy = (v / 65536 for v in struct.unpack("<ii", g.read(0x80145E90 + i * 0x140 + 0x34, 8)))
+        along, beside = (fx - x) * way[0] + (fy - y) * way[1], abs((fx - x) * way[1]) + abs((fy - y) * way[0])
+        if -0.5 < along < 9 and beside < 2:
+            return False
+    return True
+
+
 def kick(g, rock, way, away, frames=300):
     """Run into a rock from so many cells away. The longer the run, the further it rolls: 2 cells 1, 3 cells 2, 4 cells 3."""
     from bof3 import WAYS
     x, y = rocks(g)[rock]
-    if not g.go((x - way[0] * away, y - way[1] * away)):
+    start = x - way[0] * away, y - way[1] * away
+    if not g.go(start):
         return False
+    for far in (7, 10, 14, 4):               # well away and back, so that the others come to this side
+        if clear(g, rock, way):
+            break
+        near = [c for c in g.reach() if (c[0] - x) * way[0] + (c[1] - y) * way[1] <= -away and abs(c[0] - start[0]) + abs(c[1] - start[1]) in (far, far + 1)]
+        if near and g.go(*near):
+            g.go(start)
     for _ in range(frames // 3):
         g.step(3, "CIRCLE", *WAYS[way])
         if rocks(g).get(rock) != (x, y):
