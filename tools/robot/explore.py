@@ -321,9 +321,14 @@ class Explorer:
             if g.go(*what):
                 x, y = g.spot()
                 near = min(what, key=lambda c: abs(c[0] - x) + abs(c[1] - y))      # Garr stands between the cells
-                g.step(4, *WAYS[what[near]])
-                g.step(4)
-                g.tap("CROSS", 3, 20)
+                for turn in (4, 6, 8):           # a short press is lost while the others still walk
+                    if not g.go(near):
+                        break
+                    g.step(turn, *WAYS[what[near]])
+                    g.step(4)
+                    g.tap("CROSS", 3, 20)
+                    if not g.state()["free"]:
+                        break
         elif key[1] == "edge":
             for _ in range(8):               # battles get in the way
                 if g.go(what[0]):

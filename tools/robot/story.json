@@ -309,7 +309,7 @@
   {"areas": [188], "flag": "12.40", "note": "The scene runs by itself."},
   {"areas": [188], "flag": "12.41", "note": "Keep going, the scene runs by itself."},
   {"areas": [188], "flag": "12.42", "at": [[15, 59], [16, 59]], "note": "Look at the panel in the wall.", "hint": "Look at the panel in the wall, then go to the door."},
-  {"areas": [188], "flag": "12.43", "at": [[54, 63], [55, 63]], "note": "Walk to the door and choose the party."},
+  {"areas": [188], "flag": "12.43", "at": [[54, 63], [55, 63]], "answer": [0], "note": "Use the lift next to the card reader and choose the party."},
   {"areas": [188], "flag": "12.44", "note": "Keep going, the scene runs by itself."},
   {"areas": [134], "flag": "12.47", "at": [[47, 42], [46, 42]], "way": [188, 135, 134], "note": "Go up on deck and walk to the left.", "hint": "Go up on deck."},
   {"areas": [134], "flag": "12.48", "note": "Keep going, the scene runs by itself."},

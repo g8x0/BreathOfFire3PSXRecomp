@@ -2,9 +2,20 @@
 
 **Breath of Fire III** (PlayStation, USA, SLUS-00422, version 1.0) as a native game, built on [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp) from your own disc.
 
-**Status: early.** It builds and runs on Windows. Every one of the game's 200 areas loads, saving and loading work, and an automatic player has reached the ending, with shortcuts: weak enemies, few random battles and some restarts from saved points. No person has played it from start to finish yet, and there is nothing to download.
+**Status: early.** It runs on Windows 10 and 11 (64-bit). Every one of the game's 200 areas loads, saving and loading work, and an automatic player has reached the ending, with shortcuts: weak enemies, few random battles and some restarts from saved points. No person has played it from start to finish yet, so keep more than one save.
 
 > **Bring your own disc.** No game data, BIOS, music, hack or translation is in this repository or will be in any release.
+
+## Playing it
+
+1. Download the zip from the [releases page](https://github.com/rages4calm/BreathOfFire3PSXRecomp/releases) and unpack it into a folder of its own, one you can write to (not Program Files).
+2. Start **Breath of Fire III Companion**. It needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64); Windows offers the download if it is missing.
+3. Choose your disc: the `.cue` file with its `.bin` files beside it, or a `.chd`. It must be the USA version. The launcher checks it once and never changes it.
+4. Press Play. In the game, Esc (on a controller: the guide button, or both sticks pressed in) opens the settings. Alt+Enter switches to full screen.
+
+The game saves on its own memory cards, in the `saves` folder. An update keeps your saves and settings. You need a graphics card with OpenGL 3.3.
+
+If something goes wrong, please [open an issue](https://github.com/rages4calm/BreathOfFire3PSXRecomp/issues) and say where you were in the story, but don't attach disc files or saves with other people's data in them.
 
 ## Works now
 
