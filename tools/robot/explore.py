@@ -57,8 +57,8 @@ class Explorer:
             return bool(self.last[n // 8] >> n % 8 & 1)
         if i not in self.passed:
             if "memory" in step:
-                address, mask = step["memory"]
-                done = self.g.u8(int(address, 16)) & mask == mask
+                address, mask, *value = step["memory"]
+                done = self.g.u8(int(address, 16)) & mask == (value or [mask])[0]
             else:
                 done = self.now is step and self.g.u16(0x80143F00) == step["to"]
             if not done:
@@ -71,7 +71,9 @@ class Explorer:
         for a long time it looks one or two steps further: a flag in the guide may be the wrong one."""
         last = -1
         while True:                          # flags far ahead can be set early: only believe the next ten
-            near = [i for i in range(last + 1, min(last + 11, len(self.guide))) if self.reached(i, self.guide[i])]
+            near = [i for i in range(last + 1, min(last + 11, len(self.guide)))
+                    if (i == last + 1 or self.guide[i].get("flag", "")[:3] != "20.")      # row 20 holds switches, not the story
+                    and self.reached(i, self.guide[i])]
             if not near:
                 break
             last = near[-1]
@@ -227,9 +229,8 @@ class Explorer:
                 g.play_on(30000)
             return self.news(f"do {step['do']}"), key
         if "leader" in step and area in step["areas"] and g.leader() != step["leader"] and id(step) not in self.cannot:
-            for _ in range(3):
-                if g.switch() and g.leader() == step["leader"]:
-                    return False, (area, "leader", g.leader())
+            if g.lead(step["leader"]):
+                return False, (area, "leader", g.leader())
             self.cannot.add(id(step))
         if (not choices or choices[0][0] > 900) and self.lead < 3 and g.state()["party"] > 1 and not g.u8(0x80143F02) & 1:
             self.lead += 1                   # some things only work for one of the party

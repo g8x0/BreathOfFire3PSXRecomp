@@ -46,6 +46,20 @@ class Stuck(RuntimeError):
 
 
 class Ground:
+    wide = False                             # Garr takes two by two cells, counted from the upper left one
+
+    def room(self, at, floor):
+        """Whether the other three cells Garr covers there are free and level."""
+        for dx, dy in ((1, 0), (0, 1), (1, 1)):
+            n = at[0] + dx, at[1] + dy
+            code = self.code(*n)
+            if n in self.shut or code & 0xF0 in (0x10, 0x30, 0x40, 0xF0) and not (code == 0x11 and floor):
+                return False
+            beside = [at] if dx + dy < 2 else [(n[0] - 1, n[1]), (n[0], n[1] - 1)]
+            if any(self.climb(b, n, floor) > 4 for b in beside):
+                return False
+        return True
+
     def code(self, x, y):
         return self.codes[y * self.w + x] if 0 <= x < self.w and 0 <= y < self.h else 0x10
 
@@ -89,7 +103,7 @@ class Ground:
                 ok = low and not (here & 0xF0 == 0x20 and (here ^ code) & 1)
             else:
                 ok = low
-            if ok:
+            if ok and (not self.wide or n in extra or self.room(n, floor)):
                 yield (*n, self.floors.get(n, floor))
 
 
@@ -291,7 +305,15 @@ class Game:
         for i in range(last + 1):
             cx, cy, to, x, y, tall, span, kind, _ = struct.unpack_from("<BBHHHBBBB", data, 12 * i)
             cells = [(cx, cy + n) if tall else (cx + n, cy) for n in range(span)]
-            out.append({"cells": cells, "to": None if to == 0xFFFF else to, "x": x >> 8, "y": y >> 8, "tall": bool(tall), "kind": kind})
+            if to == 0xFFFF:                    # leads somewhere else as the story goes on: the first row whose bit is set, else the last
+                lists, counts = struct.unpack_from("<II", raw, 0x24)
+                story, count = self.flags(), self.read(counts + x, 1)[0]
+                choices = self.read(self.u32(lists + 4 * x), 10 * (count + 1))
+                for n in range(count + 1):
+                    to, x, y, row, bit, kind = struct.unpack_from("<HHHBBB", choices, 10 * n)
+                    if n < count and story[8 * row + bit // 8] >> (bit % 8) & 1:
+                        break
+            out.append({"cells": cells, "to": to, "x": x >> 8, "y": y >> 8, "tall": bool(tall), "kind": kind})
         return out
 
     def flags(self):
@@ -515,26 +537,25 @@ class Game:
         head = self.read(0x80104000, 0x30)
         w, h = head[0], head[1]
         heights = struct.unpack_from("<H", head, 0x2A)[0] * 4
-        rules, at = struct.unpack_from("<H", head, 0x20)[0] * 4 + 0x80104000, 0
         floors = {}
-        while at < 400:
-            word = self.u32(rules)
-            if not word:
-                break
-            count = word >> 16 & 0xFF
-            if word >> 24 & 0x3F == LAYER_RECTS:
-                for (rect,) in struct.iter_unpack("<I", self.read(rules + 4, 4 * (count - 1))):
-                    x, y, rw, rh = rect >> 24, rect >> 16 & 0xFF, rect >> 9 & 0x7F, rect >> 2 & 0x7F
-                    floors.update({(cx, cy): rect & 1 for cx in range(x, x + rw) for cy in range(y, y + rh)})
-            rules, at = rules + 4 * count, at + 1
-            if not count:
-                break
+        # Two lists hold them; the second counts its kinds from 3.
+        for rules, kind in ((struct.unpack_from("<H", head, at)[0] * 4, k) for at, k in ((0x20, LAYER_RECTS), (0x22, LAYER_RECTS - 3))):
+            for _ in range(400 if rules else 0):
+                word = self.u32(0x80104000 + rules)
+                count = word >> 16 & 0xFF
+                if not word or not count:
+                    break
+                if word >> 24 & 0x3F == kind:
+                    for (rect,) in struct.iter_unpack("<I", self.read(0x80104004 + rules, 4 * (count - 1))):
+                        x, y, rw, rh = rect >> 24, rect >> 16 & 0xFF, rect >> 9 & 0x7F, rect >> 2 & 0x7F
+                        floors.update({(cx, cy): rect & 1 for cx in range(x, x + rw) for cy in range(y, y + rh)})
+                rules += 4 * count
         g = Ground()
         g.w, g.h, g.floors, g.world = w, h, floors, self.u8(AREA + 2) & 1
         g.codes = self.read(self.u32(MAP), w * h)
         g.corners = struct.unpack(f"<{4 * w * h}b", self.read(0x80104030, 4 * w * h))
         g.lift = struct.unpack(f"<{w * h}b", self.read(0x80104000 + heights, w * h))
-        g.shut = self.shut()
+        g.shut, g.wide = self.shut(), self.leader() == 2
         g.belts = minigames.belts(self)
         for p in self.people():          # with the half cells they cover
             if p["slot"] < 30 and not p["flags"] & 0x40:
@@ -555,6 +576,8 @@ class Game:
         goals = (goals - set(avoid) - self.shut()) or goals
         came, queue = {g.start: None}, deque([g.start])
         g.shut = (g.shut | set(avoid)) - goals
+        if g.wide:
+            goals |= {n for x, y in goals for n in ((x - 1, y), (x, y - 1), (x - 1, y - 1)) if g.room(n, g.start[2])}
         while queue:
             at = queue.popleft()
             if at[:2] in goals:
@@ -583,6 +606,8 @@ class Game:
     def drive(self, tx, ty):
         """Run in a straight line to a cell. Returns True there, False when blocked, None when a scene starts."""
         blocked, limit = 0, self.frame + 1200
+        if self.leader() == 2:               # Garr stands across two by two cells
+            tx, ty = tx + 0.5, ty + 0.5
         while self.frame < limit:
             if self.peace:
                 self.w16(ENCOUNTER_STEPS, 0)
@@ -668,7 +693,8 @@ class Game:
                        (way[i + 1][0] - c[0], way[i + 1][1] - c[1]) != (c[0] - way[i - 1][0], c[1] - way[i - 1][1])]
             self.ride()
             x, y = self.spot()
-            if (x % 1 or y % 1) and way:         # standing between two cells: line up first, or corners catch
+            half = 0.5 if self.leader() == 2 else 0
+            if (x % 1 != half or y % 1 != half) and way:         # standing between two cells: line up first, or corners catch
                 if self.drive(int(x), int(y)) is None:
                     return None
             for c in corners:
@@ -748,7 +774,14 @@ class Game:
             got = self.go(*(spots or cells))
             x, y = self.spot()
             way = near.get((int(x), int(y)), (0, 1))
-            if got:
+            if got and self.leader() == 2 and not world and spots:      # both halves of Garr have to go through
+                doors = [(c, d) for c in spots for d in (near[c],) if (c[0] + abs(d[1]), c[1] + abs(d[0])) in spots
+                         ] or [(c, near[c]) for c in spots]
+                c, way = min(doors, key=lambda e: abs(e[0][0] - x) + abs(e[0][1] - y))
+                self.drive(c[0] - (way[0] > 0), c[1] - (way[1] > 0))
+                x, y = self.spot()
+                self.push(way)
+            elif got:
                 if self.u8(AREA + 2) & 1:    # on the world map: step in, wait for the name, press CROSS
                     self.step(20, *WAYS[way])
                     self.step(40)
@@ -796,6 +829,27 @@ class Game:
             if self.leader() != was:
                 return True
         return False
+
+    def lead(self, who, tries=24):
+        """Put this one in front. All three change places only with room around them, and Garr needs a lot of it."""
+        cells, (x, y) = self.reach(), self.spot()
+        doors = {tuple(c) for e in self.exits() for c in e["cells"]}
+        wide = [c for c in cells if all((c[0] + i, c[1] + j) in cells - doors for i in range(-3, 4) for j in range(-3, 4))]
+        near = sorted(wide or cells - doors, key=lambda c: abs(c[0] - x) + abs(c[1] - y))
+        for n in range(tries):
+            if self.leader() == who:
+                return True
+            if who not in self.read(0x80144F5A, 3):
+                return False
+            if n % 4 == 0 and near:
+                self.go(near[n * 5 % len(near)])
+            if n:
+                self.step(10, *list(WAYS.values())[n % len(WAYS)])
+            self.step(60)
+            self.switch()
+            if not self.state()["free"]:
+                self.play_on()
+        return self.leader() == who
 
     def talk(self, who):
         """Walk to someone on the map, face them and talk. `who` is a slot number from people()."""

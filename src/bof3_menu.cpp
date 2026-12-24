@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "bof3_masters.h"
 #include "bof3_options.h"
 #include "psx_menu_host.h"
 #include "psx_sdl.h"
@@ -37,12 +38,14 @@ constexpr uint32_t kPanel = rgba(38, 32, 42, 240), kBar = rgba(24, 20, 28, 250),
 enum Act { NONE, UP, DOWN, LEFT, RIGHT, OK, BACK, PREV, NEXT, SAVE, TOGGLE };
 
 struct Row {
-    enum Kind { OPTION, ACTION, SLOT } kind = ACTION;
+    enum Kind { OPTION, ACTION, SLOT, PUPIL } kind = ACTION;
     const Bof3Option *option = nullptr;
     int number = 0;                     /* what an action does, or which slot */
     std::string label, value;
     std::string help;
     bool live = true;
+    Bof3Pupil pupil;
+    int pick = -1;                      /* the master shown for a pupil, not yet chosen */
 };
 enum Doing { DO_CLOSE = 1, DO_SLOTS, DO_RESTART, DO_QUIT };
 
@@ -72,9 +75,12 @@ struct Menu {
     int tex_w = 0, tex_h = 0;
 } m;
 
-int page_count() { return bof3_page_count() + 2; }
-int slots_page() { return bof3_page_count() + 1; }
-const char *page_label(int p) { return p == 0 ? "Menu" : p == slots_page() ? "Saves" : bof3_page_label(p - 1); }
+int page_count() { return bof3_page_count() + (bof3_masters_on() ? 3 : 2); }
+int slots_page() { return page_count() - 1; }
+int masters_page() { return bof3_masters_on() ? bof3_page_count() + 1 : -1; }
+const char *page_label(int p) {
+    return p == 0 ? "Menu" : p == slots_page() ? "Saves" : p == masters_page() ? "Masters" : bof3_page_label(p - 1);
+}
 
 /* ---- values ---- */
 std::string value_of(const Bof3Option &o) {
@@ -107,6 +113,17 @@ void set_value(const Bof3Option &o, const std::string &value) {
     else if (done == PSX_MENU_SETTING_REFUSED) m.note = "This cannot be changed right now.";
 }
 
+/* The master shown for a pupil: what they bring, and the next lesson of the one studied with now. */
+void describe(Row &r) {
+    bool ready = false;
+    const std::string lesson = bof3_master_lesson(r.pupil, &ready);
+    r.value = bof3_master_name(r.pick);
+    if (r.pick != r.pupil.master) r.help = bof3_master_effect(r.pick) + " " + (m.pad ? "A" : "Enter") + ": study here from now on.";
+    else if (ready) { r.value += " !"; r.help = lesson + " " + (m.pad ? "A" : "Enter") + ": learn it."; }
+    else if (bof3_masters_met().empty()) r.help = "You have not met a master yet. Once one takes you as a pupil, you find them here.";
+    else r.help = bof3_master_effect(r.pick) + (lesson.empty() ? "" : " " + lesson);
+}
+
 void build() {
     m.rows.clear();
     const auto action = [](int what, const char *label, const char *help, bool live = true) {
@@ -119,6 +136,13 @@ void build() {
             ? "Some of your changes start working after a restart. Save first: the game starts from the title."
             : "Starts again from the title. Save first.");
         action(DO_QUIT, "Quit", "Closes the game. Save first.");
+    } else if (m.page == masters_page()) {
+        for (const Bof3Pupil &p : bof3_masters_ready() ? bof3_pupils() : std::vector<Bof3Pupil>()) {
+            Row r; r.kind = Row::PUPIL; r.pupil = p; r.pick = p.master; r.label = p.name;
+            describe(r);
+            m.rows.push_back(r);
+        }
+        if (m.rows.empty()) action(0, "Not now", "Masters can be changed while the party walks around, not in battles, scenes or shops.", false);
     } else if (m.page == slots_page()) {
         const int count = m.host->state_slot_count ? m.host->state_slot_count() : 0;
         for (int i = 0; i < count; ++i) {
@@ -230,7 +254,7 @@ void paint(int fb_w, int fb_h) {
         const uint32_t c = !r.live ? kDim : on ? kGold : kText;
         write(left + (r.option && r.option->when ? 12 : 0), y + 4, r.label, c);
         if (!r.value.empty()) {
-            const std::string v = on && r.kind == Row::OPTION && r.live ? "< " + r.value + " >" : r.value;
+            const std::string v = on && (r.kind == Row::OPTION || r.kind == Row::PUPIL) && r.live ? "< " + r.value + " >" : r.value;
             write(right - width(v), y + 4, v, c);
         }
     }
@@ -291,7 +315,17 @@ void show(bool open) {
     m.host->set_paused(open ? 1 : 0);
 }
 void go_page(int page) { m.page = (page + page_count()) % page_count(); m.row = m.top = 0; m.note.clear(); m.thumb_slot = -1; build(); }
-enum { ASK_LOAD = 100, ASK_SAVE };
+enum { ASK_LOAD = 100, ASK_SAVE, ASK_MASTER };
+
+void turn_master(Row &r, int by) {
+    std::vector<int> all = bof3_masters_met();
+    all.insert(all.begin(), -1);
+    if (std::find(all.begin(), all.end(), r.pupil.master) == all.end()) all.push_back(r.pupil.master);
+    const int count = (int)all.size(), at = (int)(std::find(all.begin(), all.end(), r.pick) - all.begin());
+    r.pick = all[(at % count + by + count) % count];
+    m.note.clear();
+    describe(r);
+}
 
 void change(const Row &r, int by) {
     if (!r.live) return;
@@ -316,6 +350,10 @@ void act(Act a) {
                 show(false);
                 if (m.host->session_set) m.host->session_set(PSX_MENU_SESSION_RESTART_GAME, 1);
                 m.host->request_exit(PSX_MENU_EXIT_RELAUNCH);
+            } else if (m.asked_kind == ASK_MASTER) {
+                if (m.row < (int)m.rows.size() && m.rows[m.row].kind == Row::PUPIL)
+                    bof3_master_choose(m.rows[m.row].pupil.who, m.rows[m.row].pick);
+                build();
             } else if (m.asked_kind == ASK_LOAD) { if (m.host->state_load(m.asked_slot)) show(false); else m.note = "Could not load."; }
             else if (m.asked_kind == ASK_SAVE) { if (m.host->state_save(m.asked_slot)) show(false); else m.note = "Could not save."; }
         }
@@ -331,13 +369,19 @@ void act(Act a) {
     case TOGGLE: show(false); break;
     case LEFT: case RIGHT:
         if (count && m.rows[m.row].kind == Row::OPTION) change(m.rows[m.row], a == LEFT ? -1 : 1);
+        else if (count && m.rows[m.row].kind == Row::PUPIL) turn_master(m.rows[m.row], a == LEFT ? -1 : 1);
         else go_page(m.page + (a == LEFT ? -1 : 1));
         break;
     case OK: {
         if (!count) break;
         const Row r = m.rows[m.row];
         if (r.kind == Row::OPTION) change(r, 1);
-        else if (r.kind == Row::SLOT) {
+        else if (r.kind == Row::PUPIL) {
+            if (r.pick == r.pupil.master) {
+                if (bof3_master_learn(r.pupil.who)) m.note = "Learned when you go back to the game.";
+            } else ask(r.pupil.master < 0 ? "Study with " + bof3_master_name(r.pick) + "?"
+                                          : "Leave " + bof3_master_name(r.pupil.master) + "? The levels studied there start over.", ASK_MASTER);
+        } else if (r.kind == Row::SLOT) {
             if (!m.host->state_available()) break;
             if (r.live) ask("Load slot " + std::to_string(r.number + 1) + "? What you did since your last save is lost.", ASK_LOAD, r.number);
             else if (m.host->state_save(r.number)) show(false);
@@ -429,7 +473,8 @@ void click(float px, float py, bool press) {
     const int row = m.top + (y - kHead) / kRowHeight;
     if (x < box.x || x >= box.x + box.w || y < kHead || row >= std::min((int)m.rows.size(), m.top + m.shown)) return;
     if (row != m.row) { m.row = row; m.note.clear(); m.dirty = true; }
-    if (press) act(m.rows[m.row].kind == Row::OPTION && x < box.x + box.w - 14 - 8 * ((int)m.rows[m.row].value.size() + 2) && x > box.x + box.w / 2 ? LEFT : OK);
+    if (press && m.rows[m.row].kind == Row::PUPIL) act(x > box.x + box.w / 2 ? RIGHT : OK);
+    else if (press) act(m.rows[m.row].kind == Row::OPTION && x < box.x + box.w - 14 - 8 * ((int)m.rows[m.row].value.size() + 2) && x > box.x + box.w / 2 ? LEFT : OK);
 }
 
 int on_event(void *, const void *raw) {

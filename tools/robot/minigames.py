@@ -235,6 +235,79 @@ def ring(g):
         g.play_on(3000)
 
 
+def garr(g):
+    """On the world map the camp menu lets one change who walks along: Garr in for the third one."""
+    for _ in range(3):
+        if g.u8(0x80144F5C) == 2:
+            return
+        for name, wait in (("SQUARE", 90), ("RIGHT", 20), ("RIGHT", 20), ("RIGHT", 20), ("CROSS", 60), ("RIGHT", 20),
+                           ("CROSS", 60), ("DOWN", 30), ("DOWN", 30), ("CROSS", 30), ("RIGHT", 30), ("UP", 30), ("CROSS", 60)):
+            g.tap(name, 3, wait)
+        for _ in range(5):
+            if g.state()["free"]:
+                break
+            g.tap("TRIANGLE", 3, 60)
+        g.step(120)
+
+
+def shove(g, stand, way, cells):
+    """Garr moves a block by walking into it. It goes one cell each time, and breaks if something is behind it."""
+    from bof3 import WAYS
+    if not g.go(stand):
+        return False
+    for _ in range(12):                      # to the exact half cell, away from the block first
+        x, y = stand[0] + 0.5 - g.spot()[0], stand[1] + 0.5 - g.spot()[1]
+        if not (x or y):
+            break
+        g.step(8, *WAYS[((x > 0) - (x < 0), 0) if x else (0, (y > 0) - (y < 0))])
+        g.step(15)
+    want = g.spot()[0] + cells * way[0], g.spot()[1] + cells * way[1]
+    for _ in range(cells * 2):
+        if g.spot() == want:
+            return True
+        g.step(46, *WAYS[way])
+        g.step(30)
+        if not g.state()["free"]:
+            g.play_on()
+    return g.spot() == want
+
+
+def angel_tower(g):
+    """The blocks in the upper room of Angel Tower: together they make the bridge from the stairs to the way down."""
+    if g.state()["area"] != 83 or not g.leave(g.exits()[0]):
+        return False
+    if g.lead(2) is False:
+        return False
+    done = shove(g, (45, 63), (0, -1), 2) and shove(g, (57, 61), (-1, 0), 6) and shove(g, (48, 50), (0, 1), 3) \
+        and shove(g, (46, 55), (1, 0), 4) and shove(g, (47, 59), (-1, 0), 2) and shove(g, (51, 61), (-1, 0), 6)
+    return done and g.leave(g.exits()[5])
+
+
+def rock(g):
+    """Garr's village: up through the right-hand house, let Garr lead on the roof and push the rock from the doorway."""
+    pushed = lambda: g.u8(FLAGS + 56) & 0x60
+    if pushed():
+        g.leave(g.exits()[16])
+        return
+    for door in (20, 19):
+        if (35, 11) not in g.reach():
+            if g.leader() == 2:
+                g.lead(0)
+            g.leave(g.exits()[door])
+            g.step(60)
+    if (35, 11) not in g.reach():
+        return
+    g.lead(2)
+    for spot, way in (((33, 12), ("UP", "RIGHT")), ((34, 12), ("UP", "RIGHT")), ((33, 7), ("DOWN", "LEFT"))) * 2:
+        g.go(spot)
+        g.step(60, *way)
+        g.step(60)
+        if pushed():
+            break
+    g.leave(g.exits()[16])
+    g.step(60)
+
+
 def fairies_out(g):
     """The way out of the fairy village is a flower ring too, on the grass right of the path."""
     if g.u16(0x80143F00) != 175:
