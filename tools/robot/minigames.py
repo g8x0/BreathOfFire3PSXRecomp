@@ -1142,3 +1142,19 @@ def off_portal(g):
     g.go((66, 101))
     g.step(20, "RIGHT", "DOWN")
     return g.play_on(30000)
+
+
+def nina(g):
+    """The camp menu on the world map again: Nina, first in its list, in for the third one."""
+    for _ in range(3):
+        if g.u8(0x80144F5C) == 8:
+            return
+        for name, wait in (("SQUARE", 90), ("RIGHT", 20), ("RIGHT", 20), ("RIGHT", 20), ("CROSS", 60), ("RIGHT", 20),
+                           ("CROSS", 60), ("DOWN", 30), ("DOWN", 30), ("CROSS", 30), ("RIGHT", 30), ("UP", 30), ("UP", 30),
+                           ("CROSS", 60)):
+            g.tap(name, 3, wait)
+        for _ in range(5):
+            if g.state()["free"]:
+                break
+            g.tap("TRIANGLE", 3, 60)
+        g.step(120)

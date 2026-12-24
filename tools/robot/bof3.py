@@ -317,6 +317,8 @@ class Game:
             # the map marks the cells a door is entered from; above one there may be a ledge
             sides = [(a + dx, b + dy) for a, b in cells for dx, dy in (((1, 0), (-1, 0)) if tall else ((0, 1), (0, -1)))]
             marked = [(a, b) for a, b in sides if 0 <= a < w and 0 <= b < h and codes[b * w + a] & 0xF0 == 0xC0]
+            if marked and codes[cy * w + cx] == 0xA3:       # a hole with a ladder: over its rim, from one step further
+                marked += [(2 * a - c, 2 * b - d) for c, d in cells for a, b in marked if abs(a - c) + abs(b - d) == 1]
             out.append({"cells": cells, "to": to, "x": x >> 8, "y": y >> 8, "tall": bool(tall), "kind": kind,
                         "from": marked or sides + cells, "marked": bool(marked)})
         return out
@@ -778,6 +780,11 @@ class Game:
             g = self.ground()                # some rows are a cell longer than the stairs or the door itself
             real = {k: d for k, d in near.items() if g.code(k[0] + d[0], k[1] + d[1]) & 0xF0 == 0xA0}
             near = real or near
+            for r in rows:
+                for a, b in r["from"] if r["marked"] else ():
+                    for c, d in r["cells"]:
+                        if (a - c == 0) != (b - d == 0) and abs(a - c) + abs(b - d) == 2:
+                            near.setdefault((a, b), ((c - a) // 2, (d - b) // 2))
             marked = {c for r in rows if r["marked"] for c in r["from"]}
             near = {k: d for k, d in near.items() if k in marked} or near
         cells = {c for r in rows for c in r["cells"]} if not world else set()
@@ -789,7 +796,9 @@ class Game:
             got = self.go(*(spots or cells))
             x, y = self.spot()
             way = near.get((int(x), int(y)), (0, 1))
-            if got and self.leader() == 2 and not world and spots:      # both halves of Garr have to go through
+            if got and self.leader() == 2 and self.over(rows, way):
+                self.push(way)
+            elif got and self.leader() == 2 and not world and spots:      # both halves of Garr have to go through
                 doors = [(c, d) for c in spots for d in (near[c],) if (c[0] + abs(d[1]), c[1] + abs(d[0])) in spots
                          ] or [(c, near[c]) for c in spots]
                 c, way = min(doors, key=lambda e: abs(e[0][0] - x) + abs(e[0][1] - y))
@@ -803,7 +812,8 @@ class Game:
                     if self.state()["free"]:
                         self.tap("CROSS", 4, 20)
                 else:
-                    self.between(way)
+                    if not self.over(rows, way):
+                        self.between(way)
                     self.push(way)
             through = self.state()["request"] == 5 or self.u16(AREA) != area
             self.settle()
@@ -814,6 +824,22 @@ class Game:
             if not got or not spots or len(sides) < 2:
                 break
         return False
+
+    def over(self, rows, way):
+        """A hole with a ladder behind a rim is entered from exactly its middle. True when this is one."""
+        x, y = self.spot()
+        if self.ground().code(int(x) + 2 * way[0], int(y) + 2 * way[1]) != 0xA3:
+            return False
+        side = 1 if way[1] else 0
+        first = min(c[1 - side] for r in rows for c in r["cells"])
+        for i in range(30):
+            off = first + 0.5 - self.spot()[1 - side]
+            if abs(off) < 0.1:
+                break
+            d = (off > 0) - (off < 0)
+            self.step(2 + i // 4, *WAYS[(d, 0) if side else (0, d)])
+            self.step(8)
+        return True
 
     def between(self, way):
         """Stairs two cells wide are only taken from the middle: move half a cell to stand there."""
