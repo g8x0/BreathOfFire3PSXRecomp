@@ -415,7 +415,7 @@
   {"areas": [174], "flag": "15.6", "note": "The memory runs by itself."},
   {"areas": [174], "flag": "15.7", "at": [[8, 7], [9, 7]], "talk": [0], "note": "Go through the side door and look at the last pillar."},
   {"areas": [174], "flag": "15.8", "note": "The memory runs by itself."},
-  {"areas": [174], "flag": "15.9", "note": "The memory runs by itself."},
+  {"areas": [174], "flag": "15.9", "note": "Take the lift up to Myria from its right side.", "at": [[65, 35]]},
   {"areas": [174], "flag": "15.10", "note": "The memory runs by itself."},
   {"areas": [174], "flag": "15.11", "note": "The memory runs by itself."},
   {"areas": [174], "flag": "15.13", "at": [[52, 41], [53, 41]], "talk": [1], "note": "Talk to Rei."},
