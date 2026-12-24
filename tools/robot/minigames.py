@@ -250,8 +250,8 @@ def garr(g):
         g.step(120)
 
 
-def shove(g, stand, way, cells):
-    """Garr moves a block by walking into it. It goes one cell each time, and breaks if something is behind it."""
+def line_up(g, stand):
+    """Garr has to stand on the exact half cell to push something."""
     from bof3 import WAYS
     if not g.go(stand):
         return False
@@ -261,6 +261,14 @@ def shove(g, stand, way, cells):
             break
         g.step(8, *WAYS[((x > 0) - (x < 0), 0) if x else (0, (y > 0) - (y < 0))])
         g.step(15)
+    return g.spot() == (stand[0] + 0.5, stand[1] + 0.5)
+
+
+def shove(g, stand, way, cells):
+    """Garr moves a block by walking into it. It goes one cell each time, and breaks if something is behind it."""
+    from bof3 import WAYS
+    if not line_up(g, stand):
+        return False
     want = g.spot()[0] + cells * way[0], g.spot()[1] + cells * way[1]
     for _ in range(cells * 2):
         if g.spot() == want:
@@ -281,6 +289,50 @@ def angel_tower(g):
     done = shove(g, (45, 63), (0, -1), 2) and shove(g, (57, 61), (-1, 0), 6) and shove(g, (48, 50), (0, 1), 3) \
         and shove(g, (46, 55), (1, 0), 4) and shove(g, (47, 59), (-1, 0), 2) and shove(g, (51, 61), (-1, 0), 6)
     return done and g.leave(g.exits()[5])
+
+
+def cart(g):
+    """The mine: all four rail switches on, then Garr sends the cart down the rails and into the weak wall."""
+    from bof3 import WAYS
+    event = lambda n: g.u8(FLAGS + 160 + n // 8) >> n % 8 & 1
+    for flag, at in ((24, (46, 81)), (25, (54, 69)), (26, (42, 68)), (27, (31, 62))):
+        for _ in range(4):
+            if event(flag) or g.state()["area"] != 108:
+                break
+            use(g, at, (-1, 0))
+            g.until(lambda: not event(28), 900)
+    if g.state()["area"] != 108 or not g.lead(2):
+        return False
+    # Where the cart can stand, and which way it goes from there; a wrong stop sends it back to the start.
+    stops = {(39, 83): (1, 0), (56, 83): (-1, 0), (51, 59): (0, 1), (33, 65): (1, 0), (28, 64): (0, -1)}
+    for _ in range(8):
+        at = next(((int(p["x"]), int(p["y"])) for p in g.people() if p["slot"] == 31), None)
+        if at not in stops or event(29):
+            break
+        way = stops[at]
+        if not line_up(g, (at[0] - 2 * way[0], at[1] - 2 * way[1])):
+            g.lead(2)
+            continue
+        g.step(60, *WAYS[way])
+        g.step(120)
+        g.until(lambda: g.state()["free"] or event(29), 3000)
+    return bool(event(29))
+
+
+def bridge(g):
+    """The mine's drawbridge: three presses from the start bring it level, then over it and out."""
+    level = lambda: g.u8(FLAGS + 161) >> 6 == 3 and not g.u8(FLAGS + 162) & 1
+    for _ in range(8):
+        if level():
+            break
+        use(g, (27, 6), (1, 0))
+        g.step(60)
+    return level() and g.leave(g.exits()[6]) and g.leave(g.exits()[7])
+
+
+def cross(g):
+    """The mountain between the grove and the inn: out on the far side."""
+    return g.leave(g.exits()[8])
 
 
 def rock(g):

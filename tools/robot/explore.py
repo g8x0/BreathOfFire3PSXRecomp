@@ -60,7 +60,7 @@ class Explorer:
                 address, mask, *value = step["memory"]
                 done = self.g.u8(int(address, 16)) & mask == (value or [mask])[0]
             else:
-                done = self.now is step and self.g.u16(0x80143F00) == step["to"]
+                done = self.now is step and self.g.u16(0x80143F00) == step["to"] and ("do" not in step or step.get("did"))
             if not done:
                 return False
             self.passed.add(i)
@@ -224,7 +224,7 @@ class Explorer:
         key = area, "do", step.get("do"), str(near)
         if there and "do" in step and (near or not step.get("from")) and self.tried.get(key, 0) < 4:
             self.tried[key] = self.tried.get(key, 0) + 1
-            getattr(minigames, step["do"])(g)
+            step["did"] = getattr(minigames, step["do"])(g)
             if not g.state()["free"]:
                 g.play_on(30000)
             return self.news(f"do {step['do']}"), key
@@ -271,7 +271,8 @@ class Explorer:
         elif key[1] == "look":
             if g.go(*what):
                 x, y = g.spot()
-                g.step(4, *WAYS[what[int(x), int(y)]])
+                near = min(what, key=lambda c: abs(c[0] - x) + abs(c[1] - y))      # Garr stands between the cells
+                g.step(4, *WAYS[what[near]])
                 g.step(4)
                 g.tap("CROSS", 3, 20)
         elif key[1] == "edge":
