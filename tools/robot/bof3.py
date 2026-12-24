@@ -77,7 +77,7 @@ class Ground:
                 ok = code == 0x11 and floor
             elif kind == 0xA0:               # places on the world map can be stood on
                 ok = self.world and here & 0xF0 in (0xA0, 0xC0) and low
-            elif kind in (0x30, 0x40, 0xF0):
+            elif kind in (0x30, 0x40, 0xD0, 0xF0):       # 0xD0: moss on a roof, the party slides off it
                 ok = False
             elif kind == 0x50:
                 ok = code == 0x52 and low

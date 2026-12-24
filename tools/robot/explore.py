@@ -96,6 +96,33 @@ class Explorer:
                     todo.append(a)
         return out
 
+    def rooms(self, area, exits, reach, targets):
+        """Many maps are several rooms joined by doors back into the same map. Which doors here lead to one of these
+        cells: door number -> how many doors it still takes. Nothing when a target can be walked to already."""
+        beside = lambda c: {c, (c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1)}
+        wanted = set().union(*(beside(tuple(c)) for c in targets)) if targets else set()
+        if not wanted or wanted & reach:
+            return {}
+        ground, inner = self.g.ground(), {n: e for n, e in enumerate(exits) if e["to"] == area}
+        rooms = {}
+        for n, e in inner.items():
+            start = (e["x"], e["y"], ground.floors.get((e["x"], e["y"]), 0))
+            seen, queue = {start}, [start]
+            for at in queue:
+                for to in ground.steps(at):
+                    if to not in seen:
+                        seen.add(to)
+                        queue.append(to)
+            rooms[n] = {c[:2] for c in seen}
+        left = {n: 0 for n in inner if rooms[n] & wanted}
+        queue = list(left)
+        for n in queue:
+            for m in inner:
+                if m not in left and any(beside(c) & rooms[m] for c in inner[n]["cells"]):
+                    left[m] = left[n] + 1
+                    queue.append(m)
+        return left
+
     def options(self):
         g, area = self.g, self.g.u16(0x80143F00)
         reach = g.reach()
@@ -122,14 +149,24 @@ class Explorer:
                     continue
                 wanted = -900 if here and p["talk"] & 0x7FFF in step.get("talk", ()) else 0
                 out.append((self.tried.get(key, 0) * 1000 + wanted + thing + abs(p["x"] - x) + abs(p["y"] - y), key, p))
-        for n, e in enumerate(g.exits()):
+        exits = g.exits()
+        targets = step.get("at", ()) if here else ()
+        if here and "talk" in step and not targets:
+            targets = [(round(p["x"]), round(p["y"])) for p in g.people() if p["talk"] & 0x7FFF in step["talk"]]
+        if far_off:
+            best = min((far_off.get(e["to"], 99) for e in exits if e["to"] != area), default=99)
+            targets = [c for e in exits if e["to"] != area and far_off.get(e["to"], 99) == best < 99 for c in e["cells"]]
+        rooms = self.rooms(area, exits, reach, targets)
+        for n, e in enumerate(exits):
             back = ((1, 0), (-1, 0)) if e["tall"] else ((0, 1), (0, -1))
             if any((c[0] + dx, c[1] + dy) in reach for c in e["cells"] for dx, dy in (*back, (0, 0))):
                 key = area, "exit", n
                 far = min(abs(c[0] - x) + abs(c[1] - y) for c in e["cells"])
                 cost = self.tried.get(key, 0) * 1000 + 300 + 120 * self.visits.get((e["to"], e["x"] // 8, e["y"] // 8), 0) + far
-                if e["to"] in far_off:       # on the way: walk past everything else, but not for ever
+                if e["to"] in far_off and e["to"] != area:       # on the way: walk past everything else, but not for ever
                     cost = far - 3000 + 500 * far_off[e["to"]] + 700 * self.tried.get(key, 0)
+                if n in rooms:
+                    cost = far - 2500 + 500 * rooms[n] + 700 * self.tried.get(key, 0)
                 elif here and e["to"] not in (*goals, area):
                     cost += 1500                                         # stay until everything here was tried
                 out.append((cost, key, e))
@@ -141,7 +178,7 @@ class Explorer:
                 sides = {(cx - dx, cy - dy): (dx, dy) for dx, dy in WAYS if (cx - dx, cy - dy) in reach}
                 if sides and key not in self.tried and [cx, cy] not in step.get("avoid", ()):
                     out.append((100 + abs(cx - x) + abs(cy - y), key, sides))
-        if not g.exits():                    # a field by the road: walk off its edge
+        if not exits:                        # a field by the road: walk off its edge
             for side, (edge, way) in enumerate(((min(reach), (-1, 0)), (max(reach), (1, 0)),
                                                 (min(reach, key=lambda c: c[1]), (0, -1)),
                                                 (max(reach, key=lambda c: c[1]), (0, 1)))):
