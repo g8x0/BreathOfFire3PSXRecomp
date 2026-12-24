@@ -2,6 +2,7 @@
 [title]
 executable = "BreathOfFire3PSXRecomp"
 players = 1
+icon = "assets/bof3.ico"
 preloaded_mods = "NONE"
 
 [build]

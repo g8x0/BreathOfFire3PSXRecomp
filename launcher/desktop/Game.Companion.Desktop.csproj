@@ -20,6 +20,8 @@
     <Compile Include="../*.cs" Exclude="../Program.cs" Link="Launcher/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../options/options.json" LogicalName="options.json" />
     <EmbeddedResource Include="../../game.toml" LogicalName="game.toml" />
+    <EmbeddedResource Include="../../docs/images/logo.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="../scene.jpg" LogicalName="scene.jpg" />
     <PackageReference Include="Companion.Launcher.Core" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.Avalonia" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.Input" Version="[0.21.0]" />

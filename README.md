@@ -1,4 +1,4 @@
-# Breath of Fire III Recomp
+<h1 align="center"><img src="docs/images/logo.png" alt="Breath of Fire III Recomp" width="720"></h1>
 
 **Breath of Fire III** (PlayStation, USA, SLUS-00422, version 1.0) as a native game, built on [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp) from your own disc.
 

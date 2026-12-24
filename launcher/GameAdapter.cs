@@ -17,9 +17,6 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
     public static readonly ProfileDescriptor Original = new("original", "USA", "original");
     private static readonly string[] LauncherKeys = { FolderId, DiscId, PlayId };
 
-    /// <summary>A quiet dark green with a sea-glass accent. No art: the game's own is not the launcher's to ship.</summary>
-    public static readonly LauncherTheme Theme = new("#101614", "#1A2320", "#7FB8A4", "#EDF2EF", "#9FAEA8") { Kicker = "PlayStation · Recompiled" };
-
     private readonly GameOptions options;
     private readonly DiscCheck disc;
 
@@ -37,7 +34,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         : this(startup, options, gameToml, new Hacks(Path.Combine(startup.Root, GameId, "hacks"))) { }
 
     private GameAdapter((string Root, string Folder) startup, GameOptions options, string gameToml, Hacks hacks)
-        : base(BuildDefinition(startup.Folder, options, hacks), new[] { Original }, startup.Root)
+        : base(BuildDefinition(startup.Root, startup.Folder, options, hacks), new[] { Original }, startup.Root)
     {
         StartupFolder = startup.Folder;
         this.options = options;
@@ -69,7 +66,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && File.Exists(Path.Combine(folder, GameProcess.ExeName));
     private static bool Usable(string? folder) => folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
 
-    private static GameDefinition BuildDefinition(string folder, GameOptions options, Hacks hacks)
+    private static GameDefinition BuildDefinition(string root, string folder, GameOptions options, Hacks hacks)
     {
         var rows = new List<OptionDefinition>
         {
@@ -87,7 +84,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
             [HackPage] = "Play the game with someone's hack or in another language. You bring the file; the launcher makes it ready from your own disc.",
             [NativeConfig.KeysPage] = "The keys that stand in for the PlayStation buttons. A controller has its own page.",
         };
-        return new(GameId, "Breath of Fire\u00A0III", "PlayStation recomp port · USA", rows, Branding: Theme) { SectionIntros = intros };
+        return new(GameId, "Breath of Fire\u00A0III", "PlayStation recomp port · USA", rows, Branding: Look.Theme(root)) { SectionIntros = intros };
     }
 
     /// <summary>Every id and value here must be in options.json; the tests check it.</summary>

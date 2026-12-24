@@ -6,6 +6,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationIcon>../assets/bof3.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Breath of Fire III Companion</AssemblyName>
@@ -28,5 +29,7 @@
     <Compile Remove="tests/**;desktop/**" />
     <EmbeddedResource Include="../options/options.json" LogicalName="options.json" />
     <EmbeddedResource Include="../game.toml" LogicalName="game.toml" />
+    <EmbeddedResource Include="../docs/images/logo.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="scene.jpg" LogicalName="scene.jpg" />
   </ItemGroup>
 </Project>

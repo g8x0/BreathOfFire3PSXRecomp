@@ -477,7 +477,7 @@ try
         {
             ["settings.toml"] = "settings_format = 2\n", ["bof3.ini"] = "[play]\nspeed = 2\n", ["input.ini"] = "[mapping]\ncross = b\n", ["keybinds.ini"] = "[player1]\ncross = J\n",
             ["saves/card1.mcd"] = "card one", ["saves/card2.mcd"] = "card two", ["mods/state.toml"] = "format_version = 2\n", ["mods/installed/hack.a/1.0.0/manifest.toml"] = "made", ["saves/openbios/state_1.pst"] = "a state",
-            ["pictures/A pack/replacements/one.png"] = "a picture", ["music/A pack/1.ogg"] = "a song",
+            ["pictures/A pack/replacements/one.png"] = "a picture", ["music/A pack/1.ogg"] = "a song", ["stats.json"] = "{}", ["speedrun/pb.json"] = "{ }", ["retroachievements.token"] = "Tester\nmade-up\n",
         };
         foreach (var (name, text) in player)
         {
@@ -513,7 +513,7 @@ try
             return part.Item2 * (c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4));
         });
         static double Contrast(string a, string b) { var (x, y) = (Light(a), Light(b)); return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05); }
-        var theme = GameAdapter.Theme;
+        var theme = Look.Colours;
         foreach (var ground in new[] { theme.Background, theme.Surface })
             foreach (var ink in new[] { theme.Text, theme.Muted, theme.Accent })
                 Check(Contrast(ground, ink) >= 4.5, $"{ink} on {ground}: {Contrast(ground, ink):0.0}");
