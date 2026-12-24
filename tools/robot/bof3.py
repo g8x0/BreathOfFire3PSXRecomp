@@ -524,7 +524,7 @@ class Game:
         g.codes = self.read(self.u32(MAP), w * h)
         g.corners = struct.unpack(f"<{4 * w * h}b", self.read(0x80104030, 4 * w * h))
         g.lift = struct.unpack(f"<{w * h}b", self.read(0x80104000 + heights, w * h))
-        g.shut = set(self.walls.get(self.u16(AREA), set()))
+        g.shut = self.shut()
         for p in self.people():          # with the half cells they cover
             if p["slot"] < 30 and not p["flags"] & 0x40:
                 for dx in (0, 0.99) if p["x"] % 1 else (0,):
@@ -534,9 +534,14 @@ class Game:
         g.start = int(x), int(y), self.u8(GAME + 0x12C) & 1
         return g
 
+    def shut(self):
+        """Cells of this map not to walk on: those that turned out to be blocked, and known traps."""
+        area = self.u16(AREA)
+        return self.walls.get(area, set()) | minigames.TRAPS.get(area, set())
+
     def path(self, goals, avoid=()):
         g, goals = self.ground(), set(goals)
-        goals = (goals - set(avoid) - self.walls.get(self.u16(AREA), set())) or goals
+        goals = (goals - set(avoid) - self.shut()) or goals
         came, queue = {g.start: None}, deque([g.start])
         g.shut = (g.shut | set(avoid)) - goals
         while queue:
@@ -740,7 +745,8 @@ class Game:
         cells = [(int(x) + way[0] + along[0] * n, int(y) + way[1] + along[1] * n) for n in (0, 1, -1)]
         if g.code(*cells[0]) not in (0x70, 0xA0, 0xA3):
             return
-        to = next((n for n, c in ((1, cells[1]), (-1, cells[2])) if g.code(*c) == g.code(*cells[0])), 0)
+        code = g.code(*cells[0])
+        to = next((n for n, c in ((1, cells[1]), (-1, cells[2])) if g.code(*c) == code or code + g.code(*c) == 0x141), 0)
         for _ in range(8):
             x2, y2 = self.spot()
             if to == 0 or (x2 % 1 if along[0] else y2 % 1) == 0.5:

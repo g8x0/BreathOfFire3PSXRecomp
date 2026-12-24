@@ -38,3 +38,10 @@ aspect_ratio = "4:3"
 
 [controller]
 default_mode = "digital"
+
+# The tests that leave out tiles and sprites beside the screen, widened with the picture (nothing changes at 4:3):
+# `addiu x, pad` and `sltiu x, 320 + 2 * pad + 1` in Area_DrawObjectSprite, Area_CellDrawRing, Area_DrawPartQuads,
+# Area_DrawQuad, Area_DrawCellSpritePairs and Area_SceneDrawSprite. The rest is in src/bof3_picture.cpp.
+[widescreen.cull]
+bias_sites = ["0x8014C5E4", "0x801533EC", "0x801560C8", "0x801562F0", "0x80156594", "0x80157A48"]
+range_sites = ["0x8014C5EC", "0x801533F4", "0x801560D0", "0x801562F8", "0x8015659C", "0x80157A50"]

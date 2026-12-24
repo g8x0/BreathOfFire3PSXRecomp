@@ -20,7 +20,8 @@ class Explorer:
     def __init__(self, game, name="story", seed=1, log=print, guide=()):
         """`guide` says where the story goes on, step by step (story.json): `areas`, the `flag` that shows the step is
         done, like "1.24", and when needed the cells to stand on (`at`), who to talk to (`talk`), who must lead
-        (`leader`), which answer to give (`answer`) and the areas on the way (`way`). The explorer goes there first and
+        (`leader`), which answer to give (`answer`), the areas on the way (`way`), and what to `do` once one of the
+        cells in `from` can be walked to (a function of minigames.py). The explorer goes there first and
         tries everything there; without a guide, or when the way is not known yet, it looks everywhere."""
         self.g, self.name, self.log, self.random = game, name, log, random.Random(seed)
         self.tried, self.visits, self.links, self.steps, self.lead = {}, {}, {}, [], 0
@@ -136,8 +137,9 @@ class Explorer:
             for cx, cy in step.get("at", ()):
                 key = area, "at", cx, cy, leader
                 near = [c for c in ((cx, cy), (cx + 1, cy), (cx, cy + 1), (cx - 1, cy), (cx, cy - 1)) if c in reach]
-                if near and self.tried.get(key, 0) < 2:
-                    out.append((self.tried.get(key, 0) * 500 - 1000 + len(out), key, (near[0], (cx, cy))))
+                done = self.tried.get(key, 0)
+                if near and done < max(2, len(near)):    # some things only answer from one side
+                    out.append((done * 300 - 1000 + len(out), key, (near[done % len(near)], (cx, cy))))
         for p in g.people():
             if p["slot"] >= 30 or p["talk"] == 0xFFFF:
                 continue
@@ -150,7 +152,8 @@ class Explorer:
                 wanted = -900 if here and p["talk"] & 0x7FFF in step.get("talk", ()) else 0
                 out.append((self.tried.get(key, 0) * 1000 + wanted + thing + abs(p["x"] - x) + abs(p["y"] - y), key, p))
         exits = g.exits()
-        targets = step.get("at", ()) if here else ()
+        done = any(k[:3] == (area, "do", step.get("do")) for k in self.tried)
+        targets = (step.get("at") if done and step.get("at") else step.get("from", step.get("at", ()))) if here else ()
         if here and "talk" in step and not targets:
             targets = [(round(p["x"]), round(p["y"])) for p in g.people() if p["talk"] & 0x7FFF in step["talk"]]
         if far_off:
@@ -167,6 +170,8 @@ class Explorer:
                     cost = far - 3000 + 500 * far_off[e["to"]] + 700 * self.tried.get(key, 0)
                 if n in rooms:
                     cost = far - 2500 + 500 * rooms[n] + 700 * self.tried.get(key, 0)
+                elif here and e["to"] == step.get("to"):
+                    cost += 200 - 1000                                   # the way out of here, once its things are done
                 elif here and e["to"] not in (*goals, area):
                     cost += 1500                                         # stay until everything here was tried
                 out.append((cost, key, e))
@@ -208,8 +213,9 @@ class Explorer:
         there = area in step.get("areas", ())
         answer = step.get("answer", 0) if there else 0
         g.answers, g.lose = answer if isinstance(answer, list) else [answer], there and "lose" in step
-        if there and "do" in step and self.tried.get((area, "do", step["do"]), 0) < 4:
-            key = area, "do", step["do"]
+        near = next((c for c in step.get("from", ()) if tuple(c) in g.reach()), None)
+        key = area, "do", step.get("do"), str(near)
+        if there and "do" in step and (near or not step.get("from")) and self.tried.get(key, 0) < 4:
             self.tried[key] = self.tried.get(key, 0) + 1
             getattr(minigames, step["do"])(g)
             if not g.state()["free"]:
