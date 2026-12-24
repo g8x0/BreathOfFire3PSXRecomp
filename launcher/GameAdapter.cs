@@ -51,6 +51,12 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         return (root, FindGameFolder(gameFolder, saved));
     }
 
+    private static string? SavedDisc(string root)
+    {
+        try { return Text(new JsonSettingsStore(Path.Combine(Identity.ProfileDirectory(root, GameId, Original), "settings.json")).Read().Values, DiscId); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
     /// <summary>The --game folder if given; else the folder this launcher sits in, or one above it, that holds the game;
     /// else the saved one. The launcher's own copy comes first so that after an update (a new version folder beside the
     /// old one) it runs the new game, not the copy it was pointed at before.</summary>
@@ -84,7 +90,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
             [HackPage] = "Play the game with someone's hack or in another language. You bring the file; the launcher makes it ready from your own disc.",
             [NativeConfig.KeysPage] = "The keys that stand in for the PlayStation buttons. A controller has its own page.",
         };
-        return new(GameId, "Breath of Fire\u00A0III", "PlayStation recomp port · USA", rows, Branding: Look.Theme(root)) { SectionIntros = intros };
+        return new(GameId, "Breath of Fire\u00A0III", "PlayStation recomp port · USA", rows, Branding: Look.Theme(root) with { Sounds = MenuSounds.Ensure(root, SavedDisc(root)) }) { SectionIntros = intros };
     }
 
     /// <summary>Every id and value here must be in options.json; the tests check it.</summary>

@@ -210,6 +210,7 @@ try
         Check(With(chd) is { Ready: true } left && left.Summary.Contains("when it starts") && adapter.BuildLaunchPlan(profile, values, false).Arguments[2] == chd, "a CHD is left to the game");
         File.WriteAllBytes(chd, MadeUpDisc.Chd(99));
         Check(!With(chd).Ready, "a CHD of another size");
+        Check(MenuSounds.Ensure(root, Path.Combine(root, "disc-right", "disc.cue")) is null && MenuSounds.Ensure(root, null) is null, "no menu sounds without the real disc");
         // The real game.toml can be read.
         _ = new DiscCheck(GameOptions.Resource("game.toml"), new FileHashCache(Path.Combine(root, "x.json")));
 
@@ -224,6 +225,7 @@ try
                 await own.RunCheckAsync(profile, values, null, default);
                 Console.WriteLine($"{name}: {first} -> {time.Elapsed.TotalSeconds:0.0} s -> {own.CheckReady(profile, values)}");
                 if (name == "BOF3_DISC") Check(own.CheckReady(profile, values).Ready, "the real disc is right");
+                if (name == "BOF3_DISC") Check(MenuSounds.Ensure(Path.Combine(root, "sounds"), real) is { Move: { } move, Page: { } page } && new FileInfo(move).Length > 9000 && new FileInfo(page).Length > 5000, "the menu sounds are found on it");
             }
     }
 
