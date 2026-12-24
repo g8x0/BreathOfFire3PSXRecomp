@@ -491,6 +491,42 @@ def furnace(g):
     return g.u16(0x80143F00) == 117
 
 
+ROPE = 0x801F58C0       # the rope pull: phase, ..., pose +3, ..., own distance +10, the rival's +12
+
+
+def rope(g):
+    """The champion's rope pull: tap CROSS while the foreman's pose allows it, level with the partner."""
+    for _ in range(9000):
+        if g.u8(ROPE) not in (1, 2):
+            return
+        own, rival = struct.unpack("<HH", g.read(ROPE + 10, 4))
+        if g.u8(ROPE) == 2 and g.u8(ROPE + 3) in (1, 2) and (own >= rival - 40 or g.u8(ROPE + 8) > 12):
+            g.tap("CROSS", 2, 2)
+        else:
+            g.step(1)
+
+
+def engine(g):
+    """The engine of the ship: put in what it needs, row by row, then close the board."""
+    g.step(30)
+    row = 0
+    for part, count in ((0, 2), (2, 3), (3, 2), (5, 1), (7, 2)):
+        while row < part:
+            g.tap("DOWN", 2, 10)
+            row += 1
+        for _ in range(count):
+            g.tap("CROSS", 2, 10)
+    g.tap("TRIANGLE", 2, 60)
+
+
+GAMES[128, 10, 4] = (4,), engine
+
+
+def beyd(g):
+    """Beyd only talks shop with Momo."""
+    return g.party(7, 5, 2) or True
+
+
 def play(g):
     s = g.state()
     if s["mode"] == "ability menu" and s["scenario"] == 6 and s["area"] in (94, 92):
@@ -498,6 +534,9 @@ def play(g):
         return True
     if s["mode"] == "message":
         return False
+    if (s["area"], s["scenario"]) == (75, 10) and g.u8(ROPE) == 2:
+        rope(g)
+        return True
     found = GAMES.get((s["area"], s["scenario"], s["scene"][3]))
     if not found or s["scene"][4] not in found[0]:
         return False
@@ -581,3 +620,45 @@ def rafts(g):
             g.play_on(6000)
         g.step(60)
     return g.u16(AREA) == 105
+
+
+def parts(g):
+    """The engine parts in the freighter's hall. Four stand behind bridges on the floor: move those at random until the
+    way is free. Three lie on top of the crates, where the bridges must be level with them: go up and drop down the
+    ledges by the wall."""
+    import random
+    from bof3 import AREA
+    luck = random.Random(3)
+    switches = {(50, 20): ((0, -1), (53, 21)), (40, 29): ((-1, 0), (40, 32)), (32, 25): ((-1, 0), (30, 23))}
+    sides, tried = ((0, 1), (0, -1), (1, 0), (-1, 0)), set()
+
+    def pull(c):
+        way = switches[c][0]
+        tried.clear()
+        done = use(g, (c[0] - way[0], c[1] - way[1]), way)
+        g.step(60)
+        return done
+
+    for _ in range(200):
+        if g.u16(AREA) != 86:
+            return False
+        left = [p for p in g.people() if p["talk"] == 0x8000 and p["mode"] == 4]
+        if not left:
+            return True
+        near = g.reach()
+        spots = [(p, (round(p["x"]) - dx, round(p["y"]) - dy), (dx, dy)) for p in left for dx, dy in sides]
+        spots = [(p, c, way) for p, c, way in spots if c in near and (c, way) not in tried]
+        if spots:
+            p, c, way = spots[0]
+            tried.add((c, way))
+            use(g, c, way)
+            continue
+        ground, on_top = g.ground(), all(512 < p["z"] < 2000 for p in left)
+        level = dict(zip(switches, (24, 8, 24 if any(p["x"] == 31 for p in left) else 16)))
+        down = [c for c, (way, at) in switches.items() if ground.lift[at[1] * ground.w + at[0]] != level[c]]
+        can = [c for c, (way, at) in switches.items() if (c[0] - way[0], c[1] - way[1]) in near]
+        if on_top:
+            can = [c for c in can if c in down]
+        if not can or not pull(luck.choice(can)):
+            return False
+    return False
