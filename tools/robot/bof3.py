@@ -29,7 +29,7 @@ MODES = ("new game", "area load", "field", "menu", "message", "battle", "camera"
          "ability menu", "shisu", "scene camera")
 MEMBER, CHARACTER = 0x140, 0xA4
 # cell types nobody can stand on (upper four bits of a cell's code)
-BLOCKED = {0x10, 0x20, 0x30, 0x40, 0x50, 0xA0, 0xB0, 0xF0}
+LAYER_RECTS = 6      # which of the map's records holds the floor rectangles
 
 
 # the pad turns with the map, not the camera: one map step is always the same two buttons
@@ -40,8 +40,56 @@ class Stuck(RuntimeError):
     pass
 
 
+class Ground:
+    def code(self, x, y):
+        return self.codes[y * self.w + x] if 0 <= x < self.w and 0 <= y < self.h else 0x10
+
+    def climb(self, a, b, floor):
+        """How big the step from one cell to the next is; the game refuses more than 4."""
+        (ax, ay), (bx, by) = sorted((a, b))
+        one, two = ay * self.w + ax, by * self.w + bx
+        lift = 2 * floor * (self.lift[one] - self.lift[two])
+        c = self.corners
+        if ax != bx:
+            return abs(c[4 * one + 1] + c[4 * one + 3] - c[4 * two] - c[4 * two + 2] + lift)
+        return abs(c[4 * one + 2] + c[4 * one + 3] - c[4 * two] - c[4 * two + 1] + lift)
+
+    def steps(self, at, extra=()):
+        """The cells next to this one that can be walked to, as (x, y, floor)."""
+        x, y, floor = at
+        here = self.code(x, y)
+        for facing, (dx, dy) in ((1, (0, -1)), (3, (1, 0)), (5, (0, 1)), (7, (-1, 0))):
+            n = x + dx, y + dy
+            if n in self.shut or not (0 <= n[0] < self.w and 0 <= n[1] < self.h):
+                continue
+            code, kind = self.code(*n), self.code(*n) & 0xF0
+            low = self.climb((x, y), n, floor) <= 4
+            if n in extra:
+                ok = True
+            elif here & 0xF0 == 0xB0 and (here & 15 == facing or here & 15 == 8 and facing in (3, 5)):
+                ok = kind != 0x10            # climbing a ladder
+            elif kind == 0x10:
+                ok = code == 0x11 and floor
+            elif kind == 0xA0:               # places on the world map can be stood on
+                ok = self.world and here & 0xF0 in (0xA0, 0xC0) and low
+            elif kind in (0x30, 0x40, 0xF0):
+                ok = False
+            elif kind == 0x50:
+                ok = code == 0x52 and low
+            elif kind == 0x70:
+                ok = low or here == 0x70     # hopping down a ledge
+            elif kind == 0x20:
+                ok = low and not (here & 0xF0 == 0x20 and (here ^ code) & 1)
+            else:
+                ok = low
+            if ok:
+                yield (*n, self.floors.get(n, floor))
+
+
 class Game:
     def __init__(self, exe, disc, work, load=None, size="640x480"):
+        self.bumps = {}
+        self.peace = False              # True: no random fights while walking
         self.walls = {}                 # area -> cells found to be blocked by walking into them
         self.work = Path(work).resolve()
         for name in ("cards", "shots"):
@@ -184,7 +232,7 @@ class Game:
                 "message": list(message), "flags": flags, "walk": walk, "battle": list(at(BATTLE, "5B")),
                 "leader": at(GAME + 1, "B")[0],
                 # the leader runs mode 1 only while the pad steers them; scenes use mode 2
-                "free": mode == 2 and request == 0 and not (flags | walk) & 7 and not flags & 0x100
+                "free": mode == 2 and request == 0 and not (flags & 7 | walk & 1) and not flags & 0x100
                         and not walk & 0x1040 and at(GAME + 1, "B")[0] == 1}
 
     def characters(self):
@@ -236,7 +284,7 @@ class Game:
         for i in range(last + 1):
             cx, cy, to, x, y, tall, span, kind, _ = struct.unpack_from("<BBHHHBBBB", data, 12 * i)
             cells = [(cx, cy + n) if tall else (cx + n, cy) for n in range(span)]
-            out.append({"cells": cells, "to": None if to == 0xFFFF else to, "x": x >> 8, "y": y >> 8, "kind": kind})
+            out.append({"cells": cells, "to": None if to == 0xFFFF else to, "x": x >> 8, "y": y >> 8, "tall": bool(tall), "kind": kind})
         return out
 
     def flags(self):
@@ -418,57 +466,77 @@ class Game:
         x, y = struct.unpack("<ii", self.read(GAME + 0x34, 8))
         return x / 65536, y / 65536
 
-    def shut_cells(self, w, h, raw, passable=()):
-        """Cells the leader cannot stand on, with people (and the half cells they cover) in the way."""
-        shut = {(i % w, i // w) for i, c in enumerate(raw) if c & 0xF0 in BLOCKED}
-        for p in self.people():
+    def ground(self):
+        """The walking rules of this area as the game has them: ground codes, corner heights and the
+        rectangles that put the party on the upper or the lower floor (bridges, walkways)."""
+        head = self.read(0x80104000, 0x30)
+        w, h = head[0], head[1]
+        heights = struct.unpack_from("<H", head, 0x2A)[0] * 4
+        rules, at = struct.unpack_from("<H", head, 0x20)[0] * 4 + 0x80104000, 0
+        floors = {}
+        while at < 400:
+            word = self.u32(rules)
+            if not word:
+                break
+            count = word >> 16 & 0xFF
+            if word >> 24 & 0x3F == LAYER_RECTS:
+                for (rect,) in struct.iter_unpack("<I", self.read(rules + 4, 4 * (count - 1))):
+                    x, y, rw, rh = rect >> 24, rect >> 16 & 0xFF, rect >> 9 & 0x7F, rect >> 2 & 0x7F
+                    floors.update({(cx, cy): rect & 1 for cx in range(x, x + rw) for cy in range(y, y + rh)})
+            rules, at = rules + 4 * count, at + 1
+            if not count:
+                break
+        g = Ground()
+        g.w, g.h, g.floors, g.world = w, h, floors, self.u8(AREA + 2) & 1
+        g.codes = self.read(self.u32(MAP), w * h)
+        g.corners = struct.unpack(f"<{4 * w * h}b", self.read(0x80104030, 4 * w * h))
+        g.lift = struct.unpack(f"<{w * h}b", self.read(0x80104000 + heights, w * h))
+        g.shut = set(self.walls.get(self.u16(AREA), set()))
+        for p in self.people():          # with the half cells they cover
             if p["slot"] < 30 and not p["flags"] & 0x40:
                 for dx in (0, 0.99) if p["x"] % 1 else (0,):
                     for dy in (0, 0.99) if p["y"] % 1 else (0,):
-                        shut.add((int(p["x"] + dx), int(p["y"] + dy)))
-        return (shut | self.walls.get(self.u16(AREA), set())) - set(passable)
+                        g.shut.add((int(p["x"] + dx), int(p["y"] + dy)))
+        x, y = self.spot()
+        g.start = int(x), int(y), self.u8(GAME + 0x12C) & 1
+        return g
 
     def path(self, goals, avoid=()):
-        w, h, raw = self.grid()
-        x, y = self.spot()
-        start, goals = (int(x), int(y)), set(goals)
+        g, goals = self.ground(), set(goals)
         goals = (goals - set(avoid) - self.walls.get(self.u16(AREA), set())) or goals
-        shut = self.shut_cells(w, h, raw, goals) | (set(avoid) - goals)
-        came, queue = {start: None}, deque([start])
+        came, queue = {g.start: None}, deque([g.start])
+        g.shut = (g.shut | set(avoid)) - goals
         while queue:
             at = queue.popleft()
-            if at in goals:
+            if at[:2] in goals:
                 way = []
-                while at != start:
-                    way.append(at)
+                while at != g.start:
+                    way.append(at[:2])
                     at = came[at]
                 return way[::-1]
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                n = at[0] + dx, at[1] + dy
-                if n not in came and 0 <= n[0] < w and 0 <= n[1] < h and n not in shut:
+            for n in g.steps(at, goals):
+                if n not in came:
                     came[n] = at
                     queue.append(n)
         return None
 
     def reach(self):
         """Every cell the leader can walk to from here."""
-        w, h, raw = self.grid()
-        x, y = self.spot()
-        shut, start = self.shut_cells(w, h, raw), (int(x), int(y))
-        seen, queue = {start}, deque([start])
+        g = self.ground()
+        seen, queue = {g.start}, deque([g.start])
         while queue:
-            at = queue.popleft()
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                n = at[0] + dx, at[1] + dy
-                if n not in seen and 0 <= n[0] < w and 0 <= n[1] < h and n not in shut:
+            for n in g.steps(queue.popleft()):
+                if n not in seen:
                     seen.add(n)
                     queue.append(n)
-        return seen
+        return {n[:2] for n in seen}
 
     def drive(self, tx, ty):
         """Run in a straight line to a cell. Returns True there, False when blocked, None when a scene starts."""
         blocked, limit = 0, self.frame + 1200
         while self.frame < limit:
+            if self.peace:
+                self.w16(ENCOUNTER_STEPS, 0)
             x, y = self.spot()
             dx, dy = tx - x, ty - y
             if abs(dx) < 0.3 and abs(dy) < 0.3:
@@ -509,6 +577,10 @@ class Game:
                 continue
             corners = [c for i, c in enumerate(way) if i + 1 == len(way) or i == 0 or
                        (way[i + 1][0] - c[0], way[i + 1][1] - c[1]) != (c[0] - way[i - 1][0], c[1] - way[i - 1][1])]
+            x, y = self.spot()
+            if (x % 1 or y % 1) and way:         # standing between two cells: line up first, or corners catch
+                if self.drive(int(x), int(y)) is None:
+                    return None
             for c in corners:
                 got = self.drive(*c)
                 if got is None:
@@ -520,7 +592,10 @@ class Game:
                     # furniture is not in the ground codes: remember it, unless it was somebody walking by
                     if not any(p["slot"] < 30 and not p["flags"] & 0x40 and
                                abs(p["x"] - nxt[0]) + abs(p["y"] - nxt[1]) < 2.5 for p in self.people()):
-                        self.walls.setdefault(self.u16(AREA), set()).add(nxt)
+                        key = self.u16(AREA), nxt
+                        self.bumps[key] = self.bumps.get(key, 0) + 1
+                        if self.bumps[key] > 1:
+                            self.walls.setdefault(key[0], set()).add(nxt)
                     break
             else:
                 return True
@@ -558,24 +633,42 @@ class Game:
         rows = self.exits()
         rows = [r for r in rows if r["to"] == which] if isinstance(which, int) else [which]
         area, near = self.u16(AREA), {}
-        for r in rows:
-            # an exit works in one direction only: stairs, for one, from the top step and not from the side
-            ways = {1: (0, -1), 3: (1, 0), 5: (0, 1), 7: (-1, 0)}
+        world = self.u8(AREA + 2) & 1
+        if world:                            # the place itself lies next to its edge
+            g = self.ground()
+            for c in {c for r in rows for c in r["cells"]}:
+                near.update({c: d for d in WAYS if g.code(c[0] + d[0], c[1] + d[1]) & 0xF0 == 0xA0})
+        for r in rows if not near else ():
+            # a row of cells from top to bottom is crossed sideways, one from left to right up or down
             for c in r["cells"]:
-                for d in ([ways[r["kind"]]] if r["kind"] in ways else WAYS):
+                for d in (((1, 0), (-1, 0)) if r["tall"] else ((0, 1), (0, -1))):
                     near.setdefault((c[0] - d[0], c[1] - d[1]), d)
-        cells = {c for r in rows for c in r["cells"]}
-        w, h, raw = self.grid()
-        shut = self.shut_cells(w, h, raw)
-        spots = [c for c in near if c not in shut and c not in cells]
-        got = self.go(*(spots or cells))
-        x, y = self.spot()
-        if got:
-            self.push(near.get((int(x), int(y)), (0, 1)))
-        through = self.state()["request"] == 5 or self.u16(AREA) != area
-        self.settle()
-        now = self.spot()
-        return through or self.u16(AREA) != area or abs(now[0] - x) + abs(now[1] - y) > 6
+        cells = {c for r in rows for c in r["cells"]} if not world else set()
+        reach = self.reach()
+        spots = [c for c in near if c in reach and c not in cells]
+        # some, like stairs with a rail, work from one side only: try each
+        for _ in range(2):
+            sides = {near[c] for c in spots}
+            got = self.go(*(spots or cells))
+            x, y = self.spot()
+            way = near.get((int(x), int(y)), (0, 1))
+            if got:
+                if self.u8(AREA + 2) & 1:    # on the world map: step in, wait for the name, press CROSS
+                    self.step(20, *WAYS[way])
+                    self.step(40)
+                    if self.state()["free"]:
+                        self.tap("CROSS", 4, 20)
+                else:
+                    self.push(way)
+            through = self.state()["request"] == 5 or self.u16(AREA) != area
+            self.settle()
+            now = self.spot()
+            if through or self.u16(AREA) != area or abs(now[0] - x) + abs(now[1] - y) > 6:
+                return True
+            spots = [c for c in spots if near[c] != way]
+            if not got or not spots or len(sides) < 2:
+                break
+        return False
 
     def talk(self, who):
         """Walk to someone on the map, face them and talk. `who` is a slot number from people()."""

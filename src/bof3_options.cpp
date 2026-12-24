@@ -1,0 +1,147 @@
+/* The option table, bof3.ini, and the first settings.toml. */
+#include "bof3_options.h"
+
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <string>
+
+#include "psx_sdl.h"
+#include "bof3_options.inc"
+
+volatile unsigned bof3_options_generation = 1;
+
+namespace {
+std::mutex g_mutex;
+bool g_read = false;
+std::map<std::string, std::string> g_values;    /* only what is not the default */
+std::map<std::string, std::string> g_unknown;   /* keys of a newer version: kept */
+
+const char kIntro[] = "# Breath of Fire III: the game's own settings. The launcher and the in-game settings (Esc) change these.\n";
+
+std::string ini_path() { return std::string(bof3_folder()) + "bof3.ini"; }
+
+std::string trimmed(const std::string &s) {
+    const auto a = s.find_first_not_of(" \t\r\n");
+    return a == std::string::npos ? "" : s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
+}
+
+int index_of(const Bof3Option &o, const char *value) {
+    for (int i = 0; i < o.count; ++i)
+        if (!std::strcmp(o.values[i], value)) return i;
+    return -1;
+}
+
+void read_locked() {
+    if (g_read) return;
+    g_read = true;
+    std::ifstream in(ini_path());
+    std::string line, section;
+    while (std::getline(in, line)) {
+        line = trimmed(line);
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        if (line[0] == '[') { section = trimmed(line.substr(1, line.find(']') - 1)); continue; }
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string id = section + "." + trimmed(line.substr(0, eq)), value = trimmed(line.substr(eq + 1));
+        const Bof3Option *o = bof3_option_find(id.c_str());
+        if (!o || !o->own) g_unknown[id] = value;
+        else if (index_of(*o, value.c_str()) >= 0) g_values[id] = value;
+    }
+}
+
+bool write_locked() {
+    std::map<std::string, std::string> all = g_unknown;
+    for (const auto &o : kOptions)
+        if (o.own) { const auto it = g_values.find(o.id); all[o.id] = it == g_values.end() ? o.def : it->second; }
+    std::ostringstream out;
+    out << kIntro;
+    std::string section;
+    for (const auto &[id, value] : all) {
+        const auto dot = id.find('.');
+        if (id.substr(0, dot) != section) { section = id.substr(0, dot); out << "\n[" << section << "]\n"; }
+        out << id.substr(dot + 1) << " = " << value << "\n";
+    }
+    const std::string path = ini_path(), next = path + ".new";
+    { std::ofstream file(next, std::ios::binary); file << out.str(); if (!file.good()) return false; }
+#ifdef _WIN32
+    std::remove(path.c_str());
+#endif
+    return std::rename(next.c_str(), path.c_str()) == 0;
+}
+
+/* The toolkit starts with a sharper picture than the PlayStation when nothing is saved. The rule here is that
+ * the game starts as it was, so the first start writes our defaults. A file that is there is left alone. */
+struct FirstSettings {
+    FirstSettings() {
+        const std::string path = std::string(bof3_folder()) + "settings.toml";
+        if (std::ifstream(path).good()) return;
+        std::map<std::string, std::string> sections;
+        for (const auto &o : kOptions) {
+            if (o.own || !*o.def) continue;
+            const std::string id = o.id, value = o.bare ? o.def : "\"" + std::string(o.def) + "\"";
+            const auto dot = id.find('.');
+            sections[id.substr(0, dot)] += id.substr(dot + 1) + " = " + value + "\n";
+        }
+        std::ofstream out(path, std::ios::binary);
+        out << "settings_format = 2\n\n";     /* without it the toolkit takes the start-up option for an old leftover */
+        for (const auto &[name, body] : sections) out << "[" << name << "]\n" << body << "\n";
+    }
+} g_first_settings;
+}  // namespace
+
+extern "C" {
+const char *bof3_folder(void) {
+    static const std::string folder = [] {
+#if defined(PSX_SDL3)
+        const char *base = SDL_GetBasePath();
+        return std::string(base ? base : "");
+#else
+        char *base = SDL_GetBasePath();
+        std::string s(base ? base : "");
+        SDL_free(base);
+        return s;
+#endif
+    }();
+    return folder.c_str();
+}
+
+int bof3_option_count(void) { return (int)(sizeof kOptions / sizeof *kOptions); }
+const Bof3Option *bof3_option(int i) { return i >= 0 && i < bof3_option_count() ? &kOptions[i] : nullptr; }
+const Bof3Option *bof3_option_find(const char *id) {
+    for (const auto &o : kOptions)
+        if (!std::strcmp(o.id, id)) return &o;
+    return nullptr;
+}
+int bof3_page_count(void) { return (int)(sizeof kPages / sizeof *kPages); }
+const char *bof3_page_label(int page) { return kPages[page][0]; }
+const char *bof3_page_about(int page) { return kPages[page][1]; }
+
+const char *bof3_option_get(const char *id) {
+    const Bof3Option *o = bof3_option_find(id);
+    if (!o) return "";
+    std::lock_guard<std::mutex> lock(g_mutex);
+    read_locked();
+    const auto it = g_values.find(id);
+    return it == g_values.end() ? o->def : o->values[index_of(*o, it->second.c_str())];
+}
+
+int bof3_option_index(const char *id) {
+    const Bof3Option *o = bof3_option_find(id);
+    return o ? index_of(*o, bof3_option_get(id)) : 0;
+}
+
+int bof3_option_set(const char *id, const char *value) {
+    const Bof3Option *o = bof3_option_find(id);
+    if (!o || !o->own || index_of(*o, value) < 0) return 0;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    read_locked();
+    g_values[id] = value;
+    bof3_options_generation = bof3_options_generation + 1;
+    if (!write_locked()) std::fprintf(stderr, "bof3: could not write bof3.ini\n");
+    return 1;
+}
+}

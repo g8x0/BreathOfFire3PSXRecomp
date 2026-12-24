@@ -1,0 +1,638 @@
+/* The in-game settings (Esc, or both sticks pressed): save states, restart, and every option of
+ * options/options.json. The toolkit pauses the game and keeps the settings; this file only shows them.
+ *
+ * It is drawn as pixels on a small canvas that is stretched by a whole number, so it is sharp in any window. */
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "bof3_options.h"
+#include "psx_menu_host.h"
+#include "psx_sdl.h"
+#if defined(PSX_SDL3)
+#include <SDL3/SDL_opengl.h>
+#else
+#include <SDL_opengl.h>
+#endif
+
+#include "bof3_font.inc"
+
+extern "C" int psx_savestate_menu_is_open(void);
+
+namespace {
+
+/* ---- colours: the game's own dark plum and sandstone ---- */
+constexpr uint32_t rgba(unsigned r, unsigned g, unsigned b, unsigned a = 255) { return a << 24 | b << 16 | g << 8 | r; }
+constexpr uint32_t kPanel = rgba(38, 32, 42, 240), kBar = rgba(24, 20, 28, 250), kStone = rgba(168, 156, 128),
+                   kStoneDark = rgba(92, 84, 72), kText = rgba(240, 236, 224), kDim = rgba(132, 124, 124),
+                   kGold = rgba(248, 200, 96), kSelected = rgba(84, 62, 74), kShade = rgba(0, 0, 0, 110);
+
+enum Act { NONE, UP, DOWN, LEFT, RIGHT, OK, BACK, PREV, NEXT, SAVE, TOGGLE };
+
+struct Row {
+    enum Kind { OPTION, ACTION, SLOT } kind = ACTION;
+    const Bof3Option *option = nullptr;
+    int number = 0;                     /* what an action does, or which slot */
+    std::string label, value;
+    std::string help;
+    bool live = true;
+};
+enum Doing { DO_CLOSE = 1, DO_SLOTS, DO_RESTART, DO_QUIT };
+
+struct Menu {
+    std::mutex mutex;
+    const PsxMenuHost *host = nullptr;
+    SDL_Window *window = nullptr;
+    std::atomic<bool> open{false};
+    bool dirty = true, restart = false, pad = false;   /* pad: the last input came from a controller */
+    int page = 0, row = 0, top = 0, shown = 1;   /* page 0 is the game page, the last one is the save states */
+    std::vector<Row> rows;
+    std::string note;
+    /* a question over the page */
+    std::string question;
+    int answer = 0, asked_kind = 0, asked_slot = 0;
+    /* a held pad button repeats */
+    Act held = NONE;
+    Uint64 repeat_at = 0;
+    int stick_x = 0, stick_y = 0;
+    /* canvas */
+    int w = 0, h = 0, scale = 1;
+    std::vector<uint32_t> px;
+    std::vector<unsigned> thumb;
+    int thumb_slot = -1;
+    /* GL */
+    GLuint program = 0, vao = 0, texture = 0;
+    int tex_w = 0, tex_h = 0;
+} m;
+
+int page_count() { return bof3_page_count() + 2; }
+int slots_page() { return bof3_page_count() + 1; }
+const char *page_label(int p) { return p == 0 ? "Menu" : p == slots_page() ? "Saves" : bof3_page_label(p - 1); }
+
+/* ---- values ---- */
+std::string value_of(const Bof3Option &o) {
+    if (o.own) return bof3_option_get(o.id);
+    char text[256] = "";
+    if (!m.host->setting_get || !m.host->setting_get(o.id, text, sizeof text)) return o.def;
+    if (!std::strcmp(o.id, "video.window_width") && !std::strcmp(text, "0")) return "";
+    return text;
+}
+int choice_of(const Bof3Option &o, const std::string &value) {
+    for (int i = 0; i < o.count; ++i)
+        if (value == o.values[i]) return i;
+    char *end = nullptr;                                /* 0.50 and 0.5 are the same */
+    const double number = std::strtod(value.c_str(), &end);
+    if (o.bare && end != value.c_str() && !*end)
+        for (int i = 0; i < o.count; ++i)
+            if (*o.values[i] && std::strtod(o.values[i], &end) == number && !*end) return i;
+    return -1;
+}
+bool usable(const Bof3Option &o) {
+    if (!o.when) return true;
+    const Bof3Option *other = bof3_option_find(o.when);
+    const std::string all = std::string("|") + o.when_values + "|";
+    return all.find("|" + value_of(*other) + "|") != std::string::npos;
+}
+void set_value(const Bof3Option &o, const std::string &value) {
+    if (o.own) { bof3_option_set(o.id, value.c_str()); return; }
+    const int done = value.empty() ? m.host->setting_reset(o.id) : m.host->setting_set(o.id, value.c_str());
+    if (done == PSX_MENU_SETTING_AT_RESTART) { m.restart = true; m.note = "Starts working after a restart."; }
+    else if (done == PSX_MENU_SETTING_REFUSED) m.note = "This cannot be changed right now.";
+}
+
+void build() {
+    m.rows.clear();
+    const auto action = [](int what, const char *label, const char *help, bool live = true) {
+        Row r; r.number = what; r.label = label; r.help = help; r.live = live; m.rows.push_back(r);
+    };
+    if (m.page == 0) {
+        action(DO_CLOSE, "Back to the game", "");
+        action(DO_SLOTS, "Save states", "Keep a moment and come back to it. The game's own saves at the diary are separate.");
+        action(DO_RESTART, "Restart the game", m.restart
+            ? "Some of your changes start working after a restart. Save first: the game starts from the title."
+            : "Starts again from the title. Save first.");
+        action(DO_QUIT, "Quit", "Closes the game. Save first.");
+    } else if (m.page == slots_page()) {
+        const int count = m.host->state_slot_count ? m.host->state_slot_count() : 0;
+        for (int i = 0; i < count; ++i) {
+            Row r; r.kind = Row::SLOT; r.number = i; r.label = "Slot " + std::to_string(i + 1);
+            long long when = 0;
+            if (m.host->state_info(i, &when)) {
+                const std::time_t t = (std::time_t)when;
+                char text[64] = "Saved";
+                if (const std::tm *local = when ? std::localtime(&t) : nullptr) std::strftime(text, sizeof text, "%d %b %Y  %H:%M", local);
+                r.value = text;
+            } else { r.value = "Empty"; r.live = false; }
+            m.rows.push_back(r);
+        }
+    } else {
+        for (int i = 0; i < bof3_option_count(); ++i) {
+            const Bof3Option *o = bof3_option(i);
+            if (o->page != m.page - 1) continue;
+            Row r; r.kind = Row::OPTION; r.option = o; r.label = o->label; r.help = o->help; r.live = usable(*o);
+            const std::string value = value_of(*o);
+            const int at = choice_of(*o, value);
+            r.value = at >= 0 ? o->labels[at] : value;
+            m.rows.push_back(r);
+        }
+    }
+    m.row = std::clamp(m.row, 0, std::max(0, (int)m.rows.size() - 1));
+    m.dirty = true;
+}
+
+/* ---- drawing ---- */
+void fill(int x, int y, int w, int h, uint32_t c) {
+    const unsigned a = c >> 24;
+    for (int j = std::max(0, y); j < std::min(m.h, y + h); ++j)
+        for (int i = std::max(0, x); i < std::min(m.w, x + w); ++i) {
+            uint32_t &d = m.px[(size_t)j * m.w + i];
+            d = a == 255 || !(d >> 24) ? c : rgba(((c & 255) * a + (d & 255) * (255 - a)) / 255,
+                ((c >> 8 & 255) * a + (d >> 8 & 255) * (255 - a)) / 255, ((c >> 16 & 255) * a + (d >> 16 & 255) * (255 - a)) / 255,
+                std::max(a, d >> 24));
+        }
+}
+int width(const std::string &s, int size = 1) { return (int)s.size() * 8 * size; }
+void write(int x, int y, const std::string &s, uint32_t c, int size = 1) {
+    for (const char ch : s) {
+        if (ch > 32 && ch < 127)
+            for (int row = 0; row < 8; ++row)
+                for (int col = 0; col < 8; ++col)
+                    if (kFont[ch - 32][row] >> col & 1) fill(x + col * size, y + row * size, size, size, c);
+        x += 8 * size;
+    }
+}
+std::vector<std::string> wrap(const std::string &s, size_t across) {
+    std::vector<std::string> lines(1);
+    size_t at = 0;
+    while (at < s.size()) {
+        const size_t space = std::min(s.find(' ', at), s.size());
+        const std::string word = s.substr(at, space - at);
+        if (!lines.back().empty() && lines.back().size() + 1 + word.size() > across) lines.emplace_back();
+        if (!lines.back().empty()) lines.back() += ' ';
+        lines.back() += word;
+        at = space + 1;
+    }
+    return lines;
+}
+constexpr int kRowHeight = 16, kHead = 54, kFoot = 24, kHelp = 44;
+constexpr int kThumbW = 128, kThumbH = 96;     /* the toolkit gives this size only (savestate.h) */
+struct Box { int x, w, tabs_y; } box;
+struct Tab { int x, w; };
+std::vector<Tab> g_tabs;
+
+void paint(int fb_w, int fb_h) {
+    m.scale = std::max(1, (fb_h + 60) / 300);
+    m.scale = std::max(1, std::min(m.scale, fb_w / 300));
+    m.w = fb_w / m.scale; m.h = fb_h / m.scale;
+    m.px.assign((size_t)m.w * m.h, kShade);
+    box.w = std::min(m.w - 8, 440); box.x = (m.w - box.w) / 2;
+    const int x = box.x, w = box.w, left = x + 14, right = x + w - 14;
+    for (int j = 0; j < m.h; ++j) std::fill_n(m.px.begin() + (size_t)j * m.w + x, w, j < 30 || j >= m.h - kFoot ? kBar : kPanel);
+    fill(x, 0, 1, m.h, kStoneDark); fill(x + 1, 0, 1, m.h, kStone); fill(x + w - 2, 0, 1, m.h, kStone); fill(x + w - 1, 0, 1, m.h, kStoneDark);
+    write(left, 8, "SETTINGS", kGold, 2);
+    if (m.restart) write(right - width("Restart to apply"), 12, "Restart to apply", kDim);
+    fill(x + 2, 30, w - 4, 1, kStoneDark);
+    /* tabs */
+    g_tabs.clear();
+    int total = 0;
+    for (int p = 0; p < page_count(); ++p) total += width(page_label(p));
+    const int gap = std::max(4, (right - left - total) / std::max(1, page_count() - 1));
+    int tx = left;
+    box.tabs_y = 36;
+    for (int p = 0; p < page_count(); ++p) {
+        const std::string name = page_label(p);
+        write(tx, 37, name, p == m.page ? kGold : kText);
+        if (p == m.page) fill(tx, 47, width(name), 1, kGold);
+        g_tabs.push_back({tx, width(name)});
+        tx += width(name) + std::min(gap, 24);
+    }
+    fill(x + 2, 50, w - 4, 1, kStoneDark);
+    /* rows */
+    const bool slots = m.page == slots_page();
+    const int help_h = slots ? kThumbH + 12 : kHelp;
+    m.shown = std::max(1, (m.h - kHead - kFoot - help_h - 6) / kRowHeight);
+    if (m.row < m.top) m.top = m.row;
+    if (m.row >= m.top + m.shown) m.top = m.row - m.shown + 1;
+    m.top = std::clamp(m.top, 0, std::max(0, (int)m.rows.size() - m.shown));
+    for (int i = m.top; i < std::min((int)m.rows.size(), m.top + m.shown); ++i) {
+        const Row &r = m.rows[i];
+        const int y = kHead + (i - m.top) * kRowHeight;
+        const bool on = i == m.row;
+        if (on) fill(left - 6, y, right - left + 12, kRowHeight, kSelected);
+        if (on) { fill(left - 6, y, right - left + 12, 1, kGold); fill(left - 6, y + kRowHeight - 1, right - left + 12, 1, kGold); }
+        const uint32_t c = !r.live ? kDim : on ? kGold : kText;
+        write(left + (r.option && r.option->when ? 12 : 0), y + 4, r.label, c);
+        if (!r.value.empty()) {
+            const std::string v = on && r.kind == Row::OPTION && r.live ? "< " + r.value + " >" : r.value;
+            write(right - width(v), y + 4, v, c);
+        }
+    }
+    if (m.top > 0) write(right + 2, kHead, "^", kStone);
+    if (m.top + m.shown < (int)m.rows.size()) write(right + 2, kHead + (m.shown - 1) * kRowHeight + 6, "v", kStone);
+    /* help */
+    int y = m.h - kFoot - help_h;
+    fill(left, y, right - left, 1, kStoneDark);
+    y += 6;
+    if (slots) {
+        if (m.thumb_slot != m.row) {
+            m.thumb.assign(kThumbW * kThumbH, 0);
+            m.thumb_slot = m.row;
+            if (!m.host->state_thumb(m.row, m.thumb.data(), kThumbW, kThumbH)) m.thumb.clear();
+        }
+        fill(left, y, kThumbW, kThumbH, kBar);
+        for (int j = 0; j < kThumbH && !m.thumb.empty(); ++j)
+            for (int i = 0; i < kThumbW; ++i) {
+                const unsigned p = m.thumb[j * kThumbW + i];
+                if (y + j < m.h && left + i < m.w) m.px[(size_t)(y + j) * m.w + left + i] = rgba(p >> 16 & 255, p >> 8 & 255, p & 255);
+            }
+        if (m.thumb.empty()) write(left + (kThumbW - 40) / 2, y + (kThumbH - 8) / 2, "Empty", kDim);
+        int ty = y;
+        for (const auto &line : wrap(m.host->state_available() ? "A save state keeps the exact moment. The game's own saves at the diary are safer to keep for long." : "Save states are not available right now.", (right - left - kThumbW - 12) / 8))
+            { write(left + kThumbW + 12, ty, line, kText); ty += 11; }
+        if (!m.note.empty()) write(left + kThumbW + 12, ty + 8, m.note, kGold);
+    } else if (!m.rows.empty()) {
+        const Row &r = m.rows[m.row];
+        std::string help = r.help;
+        if (r.option && !r.live) help = std::string("Needs \"") + bof3_option_find(r.option->when)->label + "\". " + help;
+        int ty = y;
+        for (const auto &line : wrap(help, (right - left) / 8)) { if (ty + 8 < m.h - kFoot - 10) write(left, ty, line, kText); ty += 11; }
+        if (!m.note.empty()) write(left, m.h - kFoot - 11, m.note, kGold);
+    }
+    /* foot */
+    fill(x + 2, m.h - kFoot, w - 4, 1, kStoneDark);
+    const std::string foot = m.pad ? (slots ? "A: load   X: save   L1/R1: page   B: back" : "D-pad: choose   L1/R1: page   B: back") : slots ? "Enter: load   S: save   Q/E: page   Esc: back" : "Arrows: choose   Q/E: page   Esc: back";
+    write(left, m.h - kFoot + 8, foot, kDim);
+    /* question */
+    if (!m.question.empty()) {
+        const auto lines = wrap(m.question, 34);
+        const int qw = 300, qh = 40 + (int)lines.size() * 11, qx = (m.w - qw) / 2, qy = (m.h - qh) / 2;
+        fill(qx - 2, qy - 2, qw + 4, qh + 4, kStone); fill(qx, qy, qw, qh, kBar);
+        int ty = qy + 10;
+        for (const auto &line : lines) { write(qx + 14, ty, line, kText); ty += 11; }
+        write(qx + 70, qy + qh - 16, m.answer ? "  No" : "> No", m.answer ? kText : kGold);
+        write(qx + 180, qy + qh - 16, m.answer ? "> Yes" : "  Yes", m.answer ? kGold : kText);
+    }
+}
+
+/* ---- acting ---- */
+void ask(const std::string &text, int kind, int slot = 0) { m.question = text; m.answer = 0; m.asked_kind = kind; m.asked_slot = slot; m.dirty = true; }
+void show(bool open) {
+    if (open == m.open) return;
+    m.note.clear(); m.question.clear(); m.held = NONE; m.stick_x = m.stick_y = 0;
+    if (open) { m.page = 0; m.row = m.top = 0; m.thumb_slot = -1; build(); }
+    m.open = open;
+    m.host->set_paused(open ? 1 : 0);
+}
+void go_page(int page) { m.page = (page + page_count()) % page_count(); m.row = m.top = 0; m.note.clear(); m.thumb_slot = -1; build(); }
+enum { ASK_LOAD = 100, ASK_SAVE };
+
+void change(const Row &r, int by) {
+    if (!r.live) return;
+    m.note.clear();
+    const Bof3Option &o = *r.option;
+    int at = choice_of(o, value_of(o));
+    at = at < 0 ? 0 : (at + by + o.count) % o.count;
+    set_value(o, o.values[at]);
+    build();
+}
+void act(Act a) {
+    m.dirty = true;
+    if (!m.question.empty()) {
+        if (a == LEFT || a == RIGHT || a == UP || a == DOWN) m.answer ^= 1;
+        else if (a == BACK) m.question.clear();
+        else if (a == OK) {
+            const bool yes = m.answer != 0;
+            m.question.clear();
+            if (!yes) return;
+            if (m.asked_kind == DO_QUIT) { show(false); m.host->request_exit(PSX_MENU_EXIT_QUIT); }
+            else if (m.asked_kind == DO_RESTART) {
+                show(false);
+                if (m.host->session_set) m.host->session_set(PSX_MENU_SESSION_RESTART_GAME, 1);
+                m.host->request_exit(PSX_MENU_EXIT_RELAUNCH);
+            } else if (m.asked_kind == ASK_LOAD) { if (m.host->state_load(m.asked_slot)) show(false); else m.note = "Could not load."; }
+            else if (m.asked_kind == ASK_SAVE) { if (m.host->state_save(m.asked_slot)) show(false); else m.note = "Could not save."; }
+        }
+        return;
+    }
+    const int count = (int)m.rows.size();
+    switch (a) {
+    case UP: if (count) { m.row = (m.row + count - 1) % count; m.note.clear(); } break;
+    case DOWN: if (count) { m.row = (m.row + 1) % count; m.note.clear(); } break;
+    case PREV: go_page(m.page - 1); break;
+    case NEXT: go_page(m.page + 1); break;
+    case BACK: if (m.page == 0) show(false); else go_page(0); break;
+    case TOGGLE: show(false); break;
+    case LEFT: case RIGHT:
+        if (count && m.rows[m.row].kind == Row::OPTION) change(m.rows[m.row], a == LEFT ? -1 : 1);
+        else go_page(m.page + (a == LEFT ? -1 : 1));
+        break;
+    case OK: {
+        if (!count) break;
+        const Row r = m.rows[m.row];
+        if (r.kind == Row::OPTION) change(r, 1);
+        else if (r.kind == Row::SLOT) {
+            if (!m.host->state_available()) break;
+            if (r.live) ask("Load slot " + std::to_string(r.number + 1) + "? What you did since your last save is lost.", ASK_LOAD, r.number);
+            else if (m.host->state_save(r.number)) show(false);
+        } else if (r.number == DO_CLOSE) show(false);
+        else if (r.number == DO_SLOTS) go_page(slots_page());
+        else if (r.number == DO_RESTART) ask("Restart the game? What you have not saved is lost.", DO_RESTART);
+        else if (r.number == DO_QUIT) ask("Quit the game? What you have not saved is lost.", DO_QUIT);
+        break;
+    }
+    case SAVE:
+        if (m.page == slots_page() && count && m.host->state_available()) {
+            const Row &r = m.rows[m.row];
+            if (r.live) ask("Save over slot " + std::to_string(r.number + 1) + "?", ASK_SAVE, r.number);
+            else if (m.host->state_save(r.number)) show(false);
+        }
+        break;
+    default: break;
+    }
+}
+
+/* ---- input ---- */
+Act from_key(int key) {
+    switch (key) {
+    case SDLK_UP: return UP;      case SDLK_DOWN: return DOWN;
+    case SDLK_LEFT: return LEFT;  case SDLK_RIGHT: return RIGHT;
+    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: return OK;
+    case SDLK_ESCAPE: return BACK; case SDLK_BACKSPACE: return BACK;
+    case SDLK_PAGEUP: return PREV; case SDLK_PAGEDOWN: case SDLK_TAB: return NEXT;
+    default: break;
+    }
+    const int letter = key >= 'A' && key <= 'Z' ? key + 32 : key;
+    return letter == 'q' ? PREV : letter == 'e' ? NEXT : letter == 's' ? SAVE : NONE;
+}
+#if defined(PSX_SDL3)
+#define KEY_OF(e) ((int)(e)->key.key)
+#define KEY_MOD(e) ((e)->key.mod)
+#define KEY_REPEAT(e) ((e)->key.repeat)
+#define PAD_BUTTON(e) ((int)(e)->gbutton.button)
+#define PAD_AXIS(e) ((int)(e)->gaxis.axis)
+#define PAD_VALUE(e) ((int)(e)->gaxis.value)
+#define PAD_DOWN SDL_EVENT_GAMEPAD_BUTTON_DOWN
+#define PAD_UP SDL_EVENT_GAMEPAD_BUTTON_UP
+#define PAD_MOVE SDL_EVENT_GAMEPAD_AXIS_MOTION
+enum { B_SOUTH = SDL_GAMEPAD_BUTTON_SOUTH, B_EAST = SDL_GAMEPAD_BUTTON_EAST, B_WEST = SDL_GAMEPAD_BUTTON_WEST,
+       B_GUIDE = SDL_GAMEPAD_BUTTON_GUIDE, B_L3 = SDL_GAMEPAD_BUTTON_LEFT_STICK, B_R3 = SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+       B_L1 = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, B_R1 = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, B_UP = SDL_GAMEPAD_BUTTON_DPAD_UP,
+       B_DOWN = SDL_GAMEPAD_BUTTON_DPAD_DOWN, B_LEFT = SDL_GAMEPAD_BUTTON_DPAD_LEFT, B_RIGHT = SDL_GAMEPAD_BUTTON_DPAD_RIGHT };
+#else
+#define KEY_OF(e) ((int)(e)->key.keysym.sym)
+#define KEY_MOD(e) ((e)->key.keysym.mod)
+#define KEY_REPEAT(e) ((e)->key.repeat)
+#define PAD_BUTTON(e) ((int)(e)->cbutton.button)
+#define PAD_AXIS(e) ((int)(e)->caxis.axis)
+#define PAD_VALUE(e) ((int)(e)->caxis.value)
+#define PAD_DOWN SDL_CONTROLLERBUTTONDOWN
+#define PAD_UP SDL_CONTROLLERBUTTONUP
+#define PAD_MOVE SDL_CONTROLLERAXISMOTION
+enum { B_SOUTH = SDL_CONTROLLER_BUTTON_A, B_EAST = SDL_CONTROLLER_BUTTON_B, B_WEST = SDL_CONTROLLER_BUTTON_X,
+       B_GUIDE = SDL_CONTROLLER_BUTTON_GUIDE, B_L3 = SDL_CONTROLLER_BUTTON_LEFTSTICK, B_R3 = SDL_CONTROLLER_BUTTON_RIGHTSTICK,
+       B_L1 = SDL_CONTROLLER_BUTTON_LEFTSHOULDER, B_R1 = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, B_UP = SDL_CONTROLLER_BUTTON_DPAD_UP,
+       B_DOWN = SDL_CONTROLLER_BUTTON_DPAD_DOWN, B_LEFT = SDL_CONTROLLER_BUTTON_DPAD_LEFT, B_RIGHT = SDL_CONTROLLER_BUTTON_DPAD_RIGHT };
+#endif
+
+Act from_pad(int b) {
+    switch (b) {
+    case B_UP: return UP; case B_DOWN: return DOWN; case B_LEFT: return LEFT; case B_RIGHT: return RIGHT;
+    case B_SOUTH: return OK; case B_EAST: return BACK; case B_WEST: return SAVE;
+    case B_L1: return PREV; case B_R1: return NEXT; case B_GUIDE: return TOGGLE;
+    default: return NONE;
+    }
+}
+void hold(Act a) {
+    m.held = a >= UP && a <= RIGHT ? a : NONE;
+    m.repeat_at = SDL_GetTicks() + 400;
+}
+void click(float px, float py, bool press) {
+    int ww = 1, wh = 1;
+    SDL_GetWindowSize(m.window, &ww, &wh);
+    const int x = (int)(px * m.w / std::max(1, ww)), y = (int)(py * m.h / std::max(1, wh));
+    if (!m.question.empty()) {
+        const int at = x >= m.w / 2;
+        if (at != m.answer) { m.answer = at; m.dirty = true; }
+        if (press && std::abs(y - m.h / 2) < 60 && std::abs(x - m.w / 2) < 150) act(OK);
+        return;
+    }
+    if (press && y >= box.tabs_y - 4 && y < box.tabs_y + 14)
+        for (int p = 0; p < (int)g_tabs.size(); ++p)
+            if (x >= g_tabs[p].x - 4 && x < g_tabs[p].x + g_tabs[p].w + 4) { go_page(p); return; }
+    const int row = m.top + (y - kHead) / kRowHeight;
+    if (x < box.x || x >= box.x + box.w || y < kHead || row >= std::min((int)m.rows.size(), m.top + m.shown)) return;
+    if (row != m.row) { m.row = row; m.note.clear(); m.dirty = true; }
+    if (press) act(m.rows[m.row].kind == Row::OPTION && x < box.x + box.w - 14 - 8 * ((int)m.rows[m.row].value.size() + 2) && x > box.x + box.w / 2 ? LEFT : OK);
+}
+
+int on_event(void *, const void *raw) {
+    const SDL_Event *e = static_cast<const SDL_Event *>(raw);
+    std::lock_guard<std::mutex> lock(m.mutex);
+    if (!m.host) return 0;
+    static bool l3 = false, r3 = false;
+    if (e->type == PAD_DOWN || e->type == PAD_UP) {
+        if (PAD_BUTTON(e) == B_L3) l3 = e->type == PAD_DOWN;
+        if (PAD_BUTTON(e) == B_R3) r3 = e->type == PAD_DOWN;
+    }
+    if (!m.open) {
+        const bool key = e->type == SDL_KEYDOWN && !KEY_REPEAT(e) && KEY_OF(e) == SDLK_ESCAPE;
+        const bool pad = e->type == PAD_DOWN && (PAD_BUTTON(e) == B_GUIDE || (l3 && r3));
+        if ((!key && !pad) || psx_savestate_menu_is_open()) return 0;
+        m.pad = pad;
+        show(true);
+        return 1;
+    }
+    const bool from_controller = e->type == PAD_DOWN || (e->type == PAD_MOVE && std::abs(PAD_VALUE(e)) > 18000);
+    if (from_controller != m.pad && (from_controller || e->type == SDL_KEYDOWN || e->type == SDL_MOUSEBUTTONDOWN)) {
+        m.pad = from_controller;
+        m.dirty = true;
+    }
+    switch (e->type) {
+    case SDL_KEYDOWN: {
+        if (KEY_MOD(e) & KMOD_ALT) return 0;            /* Alt+Enter is the toolkit's */
+        const Act a = from_key(KEY_OF(e));
+        if (a != NONE && !(KEY_REPEAT(e) && (a == OK || a == BACK || a == SAVE))) act(a);
+        return 1;
+    }
+    case PAD_DOWN: {
+        const Act a = l3 && r3 ? TOGGLE : from_pad(PAD_BUTTON(e));
+        if (a != NONE) { act(a); hold(a); }
+        return 1;
+    }
+    case PAD_UP: m.held = NONE; return 1;
+    case PAD_MOVE: {
+        const int axis = PAD_AXIS(e), v = PAD_VALUE(e), now = v > 18000 ? 1 : v < -18000 ? -1 : std::abs(v) < 9000 ? 0 : 2;
+        if (axis > 1) return 1;
+        int &was = axis ? m.stick_y : m.stick_x;
+        if (now == 2 || now == was) return 1;
+        was = now;
+        if (!now) { m.held = NONE; return 1; }
+        const Act a = axis ? (now > 0 ? DOWN : UP) : (now > 0 ? RIGHT : LEFT);
+        act(a); hold(a);
+        return 1;
+    }
+    case SDL_MOUSEMOTION: click((float)e->motion.x, (float)e->motion.y, false); return 1;
+    case SDL_MOUSEBUTTONDOWN:
+        if (e->button.button == SDL_BUTTON_LEFT) click((float)e->button.x, (float)e->button.y, true);
+        else if (e->button.button == SDL_BUTTON_RIGHT) act(BACK);
+        return 1;
+    case SDL_MOUSEWHEEL: act(e->wheel.y > 0 ? UP : DOWN); return 1;
+    default: return 0;
+    }
+}
+
+/* ---- OpenGL ---- */
+#define GL_FUNCTIONS(X) \
+    X(PFNGLCREATESHADERPROC, glCreateShader) X(PFNGLSHADERSOURCEPROC, glShaderSource) X(PFNGLCOMPILESHADERPROC, glCompileShader) \
+    X(PFNGLCREATEPROGRAMPROC, glCreateProgram) X(PFNGLATTACHSHADERPROC, glAttachShader) X(PFNGLLINKPROGRAMPROC, glLinkProgram) \
+    X(PFNGLGETPROGRAMIVPROC, glGetProgramiv) X(PFNGLUSEPROGRAMPROC, glUseProgram) X(PFNGLDELETESHADERPROC, glDeleteShader) \
+    X(PFNGLDELETEPROGRAMPROC, glDeleteProgram) X(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays) X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
+    X(PFNGLDELETEVERTEXARRAYSPROC, glDeleteVertexArrays) X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation) X(PFNGLUNIFORM1IPROC, glUniform1i) \
+    X(PFNGLBLENDFUNCSEPARATEPROC, glBlendFuncSeparate) X(PFNGLBLENDEQUATIONSEPARATEPROC, glBlendEquationSeparate) \
+    X(PFNGLBINDBUFFERPROC, glBindBuffer) X(PFNGLACTIVETEXTUREPROC, glActiveTexture) X(PFNGLBINDSAMPLERPROC, glBindSampler)
+#define DECLARE(type, name) type p_##name = nullptr;
+GL_FUNCTIONS(DECLARE)
+
+bool load_gl() {
+    bool ok = true;
+#define LOAD(type, name) p_##name = (type)SDL_GL_GetProcAddress(#name); ok = ok && p_##name;
+    GL_FUNCTIONS(LOAD)
+    if (!ok) return false;
+    const char *vertex = "#version 330 core\nout vec2 uv;\nvoid main(){vec2 p=vec2((gl_VertexID&1)*2,(gl_VertexID>>1)*2);uv=vec2(p.x,1.0-p.y);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}";
+    const char *fragment = "#version 330 core\nin vec2 uv;\nout vec4 c;\nuniform sampler2D t;\nvoid main(){c=texture(t,uv);}";
+    const auto compile = [](GLenum kind, const char *source) {
+        const GLuint s = p_glCreateShader(kind);
+        p_glShaderSource(s, 1, &source, nullptr);
+        p_glCompileShader(s);
+        return s;
+    };
+    const GLuint v = compile(GL_VERTEX_SHADER, vertex), f = compile(GL_FRAGMENT_SHADER, fragment);
+    m.program = p_glCreateProgram();
+    p_glAttachShader(m.program, v); p_glAttachShader(m.program, f); p_glLinkProgram(m.program);
+    p_glDeleteShader(v); p_glDeleteShader(f);
+    GLint linked = 0;
+    p_glGetProgramiv(m.program, GL_LINK_STATUS, &linked);
+    p_glGenVertexArrays(1, &m.vao);
+    glGenTextures(1, &m.texture);
+    m.tex_w = m.tex_h = 0;
+    return linked != 0;
+}
+
+#if !defined(PSX_NO_DEBUG_TOOLS)
+/* Tests only, never in a release: BOF3_MENU_KEYS names a file; the keys written in it are pressed. */
+void test_keys() {
+    static const char *path = std::getenv("BOF3_MENU_KEYS");
+    static Uint64 next = 0;
+    if (!path || SDL_GetTicks() < next) return;
+    next = SDL_GetTicks() + 50;
+    std::vector<std::string> names;
+    { std::ifstream in(path); std::string s; while (in >> s) names.push_back(s); }
+    if (names.empty()) return;
+    std::remove(path);
+    for (const auto &name : names) {
+        SDL_Event e{};
+        if (name.rfind("pad", 0) == 0) {
+            e.type = PAD_DOWN;
+#if defined(PSX_SDL3)
+            e.gbutton.button = (Uint8)std::atoi(name.c_str() + 3); e.gbutton.down = true;
+#else
+            e.cbutton.button = (Uint8)std::atoi(name.c_str() + 3); e.cbutton.state = 1;
+#endif
+            SDL_PushEvent(&e); e.type = PAD_UP; SDL_PushEvent(&e);
+            continue;
+        }
+        e.type = SDL_KEYDOWN;
+#if defined(PSX_SDL3)
+        e.key.key = SDL_GetKeyFromName(name.c_str()); e.key.down = true;
+#else
+        e.key.keysym.sym = SDL_GetKeyFromName(name.c_str()); e.key.state = SDL_PRESSED;
+#endif
+        SDL_PushEvent(&e); e.type = SDL_KEYUP; SDL_PushEvent(&e);
+    }
+}
+#endif
+
+void on_draw(void *, int fb_w, int fb_h) {
+#if !defined(PSX_NO_DEBUG_TOOLS)
+    test_keys();
+#endif
+    if (!m.open || fb_w <= 0 || fb_h <= 0) return;
+    std::lock_guard<std::mutex> lock(m.mutex);
+    if (m.held != NONE && SDL_GetTicks() >= m.repeat_at) { act(m.held); m.repeat_at = SDL_GetTicks() + 90; }
+    static int last_w = 0, last_h = 0;
+    const bool redraw = m.dirty || fb_w != last_w || fb_h != last_h;
+    if (redraw) { paint(fb_w, fb_h); last_w = fb_w; last_h = fb_h; m.dirty = false; }
+
+    GLint program, vao, active, texture, sampler, unpack, row, align, view[4], src, dst, src_a, dst_a, eq, eq_a;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program); glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active); p_glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture); glGetIntegerv(GL_SAMPLER_BINDING, &sampler);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack); glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &align); glGetIntegerv(GL_VIEWPORT, view);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &src); glGetIntegerv(GL_BLEND_DST_RGB, &dst);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &src_a); glGetIntegerv(GL_BLEND_DST_ALPHA, &dst_a);
+    glGetIntegerv(GL_BLEND_EQUATION_RGB, &eq); glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &eq_a);
+    const GLenum caps[] = {GL_BLEND, GL_DEPTH_TEST, GL_CULL_FACE, GL_SCISSOR_TEST, GL_STENCIL_TEST, GL_FRAMEBUFFER_SRGB};
+    GLboolean was[6], mask[4];
+    for (int i = 0; i < 6; ++i) { was[i] = glIsEnabled(caps[i]); glDisable(caps[i]); }
+    glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+
+    glColorMask(1, 1, 1, 1);
+    glEnable(GL_BLEND);
+    p_glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
+    p_glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+    glBindTexture(GL_TEXTURE_2D, m.texture); p_glBindSampler(0, 0);
+    if (redraw) {
+        p_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0); glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m.w, m.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, m.px.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glViewport(0, fb_h - m.h * m.scale, m.w * m.scale, m.h * m.scale);
+    p_glUseProgram(m.program); p_glUniform1i(p_glGetUniformLocation(m.program, "t"), 0);
+    p_glBindVertexArray(m.vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    p_glBindVertexArray((GLuint)vao); p_glUseProgram((GLuint)program);
+    glViewport(view[0], view[1], view[2], view[3]);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)texture); p_glBindSampler(0, (GLuint)sampler);
+    p_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)unpack);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, row); glPixelStorei(GL_UNPACK_ALIGNMENT, align);
+    p_glBlendFuncSeparate(src, dst, src_a, dst_a); p_glBlendEquationSeparate(eq, eq_a);
+    for (int i = 0; i < 6; ++i) (was[i] ? glEnable : glDisable)(caps[i]);
+    glColorMask(mask[0], mask[1], mask[2], mask[3]);
+    p_glActiveTexture((GLenum)active);
+}
+
+int on_attach(void *, void *window, void *, const PsxMenuHost *host) {
+    if (!load_gl()) return 0;
+    std::lock_guard<std::mutex> lock(m.mutex);
+    m.window = static_cast<SDL_Window *>(window);
+    m.host = host;
+    m.dirty = true;
+    return 1;
+}
+void on_detach(void *) {
+    std::lock_guard<std::mutex> lock(m.mutex);
+    if (m.program) p_glDeleteProgram(m.program);
+    if (m.vao) p_glDeleteVertexArrays(1, &m.vao);
+    if (m.texture) glDeleteTextures(1, &m.texture);
+    m.program = m.vao = m.texture = 0;
+    m.host = nullptr; m.open = false;
+}
+int is_open(void *) { return m.open ? 1 : 0; }
+void set_open(void *, int open) { std::lock_guard<std::mutex> lock(m.mutex); if (m.host) show(open != 0); }
+
+const PsxMenuProvider kProvider = {PSX_MENU_ABI_VERSION, "bof3", nullptr, on_attach, on_event, is_open, set_open, on_draw, on_detach};
+const int g_registered = psx_menu_set_provider(&kProvider);
+}  // namespace

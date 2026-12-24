@@ -43,16 +43,23 @@ class Explorer:
                 continue
             if any((round(p["x"]) + dx, round(p["y"]) + dy) in reach
                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2))):
-                key = area, "talk", p["slot"], p["script"], p["talk"]
                 thing = 200 if p["flags"] & 0x40 else 0
+                key = area, "talk", p["script"], p["talk"], thing
+                if thing and key in self.tried:      # beds, books and shelves say the same thing every time
+                    continue
                 out.append((self.tried.get(key, 0) * 1000 + thing + abs(p["x"] - x) + abs(p["y"] - y), key, p))
         for n, e in enumerate(g.exits()):
-            back = {1: ((0, 1),), 3: ((-1, 0),), 5: ((0, -1),), 7: ((1, 0),)}.get(
-                e["kind"], ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)))
-            if any((c[0] + dx, c[1] + dy) in reach for c in e["cells"] for dx, dy in back):
+            back = ((1, 0), (-1, 0)) if e["tall"] else ((0, 1), (0, -1))
+            if any((c[0] + dx, c[1] + dy) in reach for c in e["cells"] for dx, dy in (*back, (0, 0))):
                 key = area, "exit", n
                 far = min(abs(c[0] - x) + abs(c[1] - y) for c in e["cells"])
-                out.append((self.tried.get(key, 0) * 1000 + 300 + 120 * self.visits.get(e["to"], 0) + far, key, e))
+                out.append((self.tried.get(key, 0) * 1000 + 300 + 120 * self.visits.get((e["to"], e["x"] // 8, e["y"] // 8), 0) + far, key, e))
+        if not g.exits():                    # a field by the road: walk off its edge
+            for side, (edge, way) in enumerate(((min(reach), (-1, 0)), (max(reach), (1, 0)),
+                                                (min(reach, key=lambda c: c[1]), (0, -1)),
+                                                (max(reach, key=lambda c: c[1]), (0, 1)))):
+                key = area, "edge", side
+                out.append((self.tried.get(key, 0) * 1000 + 30 + side, key, (edge, way)))
         # ground nobody has walked yet: stepping on some of it starts scenes
         far = [c for c in reach if (area, "cell", c[0] // 8, c[1] // 8) not in self.tried]
         if far:
@@ -62,6 +69,7 @@ class Explorer:
 
     def turn(self):
         g = self.g
+        g.peace = self.random.random() > 0.1     # now and then a random fight, not at every step
         if not g.state()["free"]:
             if not g.play_on(30000):
                 g.shot("stuck")
@@ -71,17 +79,33 @@ class Explorer:
         area = g.u16(0x80143F00)
         self.tried[area, "cell", int(x) // 8, int(y) // 8] = 1
         choices = self.options()
+        if not choices or choices[0][0] > 2000:      # out of ideas: perhaps something it bumped into has gone
+            g.walls.pop(area, None)
+            g.bumps.clear()
+            choices = self.options()
         if not choices:
             raise Stuck(f"nothing to do here: {g.state()}")
         _, key, what = choices[0]
         self.tried[key] = self.tried.get(key, 0) + 1
         if key[1] == "talk":
-            g.talk(what["slot"])
+            slot = next((p["slot"] for p in g.people() if (p["script"], p["talk"]) == key[2:4]), None)
+            if slot is not None:
+                g.talk(slot)
         elif key[1] == "exit":
             if g.leave(what):
-                to = g.u16(0x80143F00)
-                self.links[str(key)] = to
+                self.links[str(key)] = g.u16(0x80143F00)
+                to = what["to"], what["x"] // 8, what["y"] // 8
                 self.visits[to] = self.visits.get(to, 0) + 1
+        elif key[1] == "edge":
+            for _ in range(8):               # battles get in the way
+                if g.go(what[0]):
+                    g.push(what[1])
+                    g.settle()
+                    break
+                if not g.state()["free"]:
+                    g.play_on(30000)
+                if g.u16(0x80143F00) != area:
+                    break
         else:
             g.go(what)
         if not g.state()["free"]:

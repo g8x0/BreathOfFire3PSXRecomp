@@ -1,0 +1,38 @@
+/* The options of options/options.json, and bof3.ini, where the game keeps its own ones. */
+#pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct Bof3Option {
+    const char *id, *label, *help;
+    int page;                       /* index in bof3_page_* */
+    int own;                        /* 1: kept in bof3.ini, 0: the toolkit's settings.toml */
+    int bare;                       /* written without quotes in settings.toml */
+    const char *def;
+    const char *const *values, *const *labels;
+    int count;
+    const char *when, *when_values; /* only of use while option `when` has one of these values ("a|b") */
+} Bof3Option;
+
+int bof3_option_count(void);
+const Bof3Option *bof3_option(int index);
+const Bof3Option *bof3_option_find(const char *id);
+int bof3_page_count(void);
+const char *bof3_page_label(int page);
+const char *bof3_page_about(int page);
+
+/* The game's own options (own == 1). The value is the text in bof3.ini, or the default. */
+const char *bof3_option_get(const char *id);
+int bof3_option_set(const char *id, const char *value);  /* saved at once; 0 = not a value of this option */
+/* The place of the value in the option's list of choices: 0 is off for a bool. For the game's code, which
+ * asks every frame: `generation` changes whenever any value does. */
+int bof3_option_index(const char *id);
+extern volatile unsigned bof3_options_generation;
+
+/* The folder the program is in, with a slash at the end. */
+const char *bof3_folder(void);
+
+#ifdef __cplusplus
+}
+#endif
