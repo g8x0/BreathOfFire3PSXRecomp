@@ -6,6 +6,8 @@
 #include "cpu_state.h"
 #include <cstdio>
 
+bool bof3_definitive_quiet(CPUState *cpu);             /* bof3_definitive.cpp */
+
 namespace {
 
 constexpr uint32_t kGameMode = 0x80143B90;             /* 5: a battle */
@@ -60,6 +62,7 @@ Choice s_battle_speed{"comfort.battle_speed"}, s_text{"comfort.text_speed"}, s_e
 int vsync(CPUState *cpu) {
     bof3_descriptions_step();
     bof3_fixes_step();
+    bof3_definitive_step();
     bof3_notices_step();
     static uint32_t turn = 0;
     const int faster = s_battle_speed.now();
@@ -91,6 +94,10 @@ int run_text(CPUState *cpu) {
 
 /* Random battles: the game counts steps up to a number it has rolled. That number is changed while it looks. */
 int can_start(CPUState *cpu) {
+    if (bof3_definitive_quiet(cpu)) {
+        cpu->gpr[2] = 0;
+        return 1;
+    }
     static const int kPercent[] = {0, 25, 50, 100, 200, 400};
     const int percent = kPercent[s_encounters.now()];
     if (percent == 100) return 0;

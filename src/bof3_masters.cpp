@@ -13,6 +13,7 @@
 #include "mod_plugins.h"
 
 void bof3_fixes_field(CPUState *cpu);                  /* bof3_fixes.cpp */
+void bof3_definitive_field(CPUState *cpu);             /* bof3_definitive.cpp */
 
 namespace {
 
@@ -112,6 +113,7 @@ void lessons() {
 
 int update_field(CPUState *cpu) {
     bof3_fixes_field(cpu);
+    bof3_definitive_field(cpu);
     lessons();
     if (!s_waiting) return 0;
     const int waiting = s_waiting;

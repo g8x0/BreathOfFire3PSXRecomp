@@ -6,6 +6,7 @@
  * would leave out. Without a wide picture nothing here does anything. Names are from bof3-decomp. */
 #include <cstring>
 
+#include "bof3_memory.h"
 #include "bof3_options.h"
 #include "func_override.h"
 #include "mod_plugins.h"
@@ -15,7 +16,6 @@ extern "C" uint8_t *memory_get_ram_ptr(void);
 
 namespace {
 
-constexpr uint32_t kInitRuntime = 0x8014ACA0;     /* SYS_InitRuntime: once, when the game starts */
 constexpr uint32_t kCameraUpdate = 0x801527E4;    /* Camera_Update: runs every frame a map is on screen */
 constexpr uint32_t kDrawRing = 0x801530D0;        /* Area_CellDrawRing */
 constexpr uint32_t kProjectVisible = 0x8015A9A4;  /* Actor_ProjectVisible */
@@ -93,7 +93,8 @@ constexpr int kColumns = 28, kRows = 56, kRowLists = 55;
 constexpr uint32_t kPacket = 40, kMostPackets = 6000;
 constexpr uint32_t kPageX = 5, kPageY = 1;        /* where the tiles are in video memory */
 
-uint32_t s_packets[2];                            /* one arena for each of the two frames in flight */
+/* one arena for each of the two frames in flight, and one for the sky */
+uint32_t arena(uint32_t buffer) { return bof3_packet_memory() + buffer * kPacket * kMostPackets; }
 
 const uint8_t *ram(uint32_t at) { return memory_get_ram_ptr() + (at & 0x1FFFFF); }
 uint32_t word(uint32_t at) { uint32_t v; std::memcpy(&v, ram(at), 4); return v; }
@@ -193,17 +194,8 @@ struct Drawer {
     }
 };
 
-/* Taken once, before the game does anything, wide or not: a saved state only loads where the memory is laid out the same. */
-uint32_t s_sky_packets;
-int take_memory(CPUState *) {
-    if (s_sky_packets) return 0;
-    for (uint32_t &arena : s_packets) arena = psx_mod_alloc_gpu_dma_memory(kPacket * kMostPackets, 16);
-    s_sky_packets = psx_mod_alloc_gpu_dma_memory(kPacket * 64, 16);
-    return 0;
-}
-
-void draw_beyond(const CPUState *cpu, int32_t wide) {
-    if (!s_sky_packets) return;
+void draw_beyond(const CPUState *cpu, int32_t wide, const uint8_t *held) {       /* held: tiles of the window left to us */
+    if (!bof3_packet_memory()) return;
     const uint32_t buffer = psx_mod_read_byte(kBuffer) & 1;
     const Map map;
     const Camera camera(cpu);
@@ -211,9 +203,9 @@ void draw_beyond(const CPUState *cpu, int32_t wide) {
     std::memset(drawn, 0, sizeof drawn);
     for (int i = 0; i < kColumns * kRows; i++) {
         const uint8_t *cell = ram(kCells + 4u * (uint32_t)i);
-        if (cell[2] | (cell[3] & 0x0F)) drawn[cell[1]][cell[0]] = 1;
+        if (!held[i] && (cell[2] | (cell[3] & 0x0F))) drawn[cell[1]][cell[0]] = 1;
     }
-    Drawer out{s_packets[buffer], s_packets[buffer] + kPacket * kMostPackets, buffer};
+    Drawer out{arena(buffer), arena(buffer + 1), buffer};
     for (int y = 1; y < map.height - 1; y++) {
         for (int x = 1; x < map.width - 1; x++) {
             if (drawn[y][x]) continue;
@@ -256,7 +248,23 @@ void draw_beyond(const CPUState *cpu, int32_t wide) {
 }
 
 /* The game leaves out some columns of its window at both sides, by the camera's angle and height. Scene mode 0x23 is
- * its own way to leave out none. On the world map it only gets the tiles of the old picture, so it never runs out. */
+ * its own way to leave out none. On the world map, and wherever a very wide picture needs more pieces than the game has
+ * room for, it only gets the tiles of the old picture, so it never runs out. */
+constexpr int kRoom = 1024;
+bool crowded(const Map &map, const Camera &camera, int32_t wide) {
+    int pieces = 0;
+    for (int i = 0; i < kColumns * kRows; i++) {
+        const uint32_t at = kCells + 4u * (uint32_t)i;
+        const int x = *ram(at), y = *ram(at + 1);
+        if (!x || !y || !half(map.grid + 2u * (uint32_t)(y * map.width + x))) continue;
+        const int8_t *h = (const int8_t *)ram(map.corners(x, y)), *south = (const int8_t *)ram(map.corners(x, y + 1)), *east = h + 4;
+        int32_t sx, sy;
+        if (!camera.see((x << 7) - 0x4040, (y << 7) - 0x4040, -h[0] * 16, &sx, &sy) || sx < -50 - wide || sx > 370 + wide) continue;
+        pieces += 1 + (south[0] < h[2] || south[1] < h[3]) + (east[0] < h[1] || east[2] < h[3]);
+    }
+    return pieces > kRoom - 24;
+}
+
 int draw_ring(CPUState *cpu) {
     const int32_t wide = psx_mod_widescreen_view_x_margin();
     if (wide <= 0) return 0;
@@ -264,9 +272,10 @@ int draw_ring(CPUState *cpu) {
     static uint8_t held[kColumns * kRows];
     std::memset(held, 0, sizeof held);
     bool edge = false;
-    if (psx_mod_read_byte(kWorldMap) & 1) {
-        const Map map;
-        const Camera camera(cpu);
+    const Map map;
+    const Camera camera(cpu);
+    const bool world = psx_mod_read_byte(kWorldMap) & 1, split = world || crowded(map, camera, wide);
+    if (split) {
         for (int i = 0; i < kColumns * kRows; i++) {
             const uint32_t at = kCells + 4u * (uint32_t)i;
             const int x = *ram(at), y = *ram(at + 1);
@@ -281,18 +290,18 @@ int draw_ring(CPUState *cpu) {
     psx_mod_write_byte(kSceneMode, 0x23);
     func_override_call_original(cpu);
     psx_mod_write_byte(kSceneMode, mode);
-    if (psx_mod_read_byte(kWorldMap) & 1) {
+    if (split) {
         for (int i = 0; i < kColumns * kRows; i++) if (held[i]) psx_mod_write_byte(kCells + 4u * (uint32_t)i, held[i]);
-        if (!edge) psx_mod_write_byte(kBackdrop, psx_mod_read_byte(kBackdrop) & 0xFE);
+        if (world && !edge) psx_mod_write_byte(kBackdrop, psx_mod_read_byte(kBackdrop) & 0xFE);
     }
-    draw_beyond(cpu, wide);
+    draw_beyond(cpu, wide, held);
     return 1;
 }
 
 /* The Desert of Death makes its own floor: rows of tiles from the camera's place, by which of 8 ways it looks. The game
  * leaves out those beyond the old picture; here they are drawn. */
 void draw_desert(const CPUState *cpu, int32_t wide) {
-    if (!s_sky_packets) return;
+    if (!bof3_packet_memory()) return;
     const Camera camera(cpu);
     const Map map;
     const int way = ((half(kCameraAngle + 4) + 0x100) >> 9) & 7, slant = way & 1 ? 0 : 12;
@@ -323,7 +332,7 @@ void draw_desert(const CPUState *cpu, int32_t wide) {
         }
     }
     const uint32_t buffer = psx_mod_read_byte(kBuffer) & 1;
-    Drawer out{s_packets[buffer], s_packets[buffer] + kPacket * kMostPackets, buffer};
+    Drawer out{arena(buffer), arena(buffer + 1), buffer};
     for (int gy = 0; gy < kSpan; gy++) {
         for (int gx = 0; gx < kSpan; gx++) {
             if (drawn[gy][gx]) continue;
@@ -418,8 +427,8 @@ int project_visible(CPUState *cpu) {
 /* One more piece of a strip of sky, this far to the side, drawn right after the piece itself. */
 void repeat_piece(uint32_t at, int32_t by) {
     static uint32_t next = 0;
-    if (!s_sky_packets) return;
-    const uint32_t copy = s_sky_packets + kPacket * (next++ % 64);
+    if (!bof3_packet_memory()) return;
+    const uint32_t copy = arena(2) + kPacket * (next++ % 64);
     for (uint32_t i = 0; i < kPacket; i += 4) psx_mod_write_word(copy + i, psx_mod_read_word(at + i));
     for (uint32_t i = 8; i < kPacket; i += 8)
         psx_mod_write_half(copy + i, (uint16_t)(psx_mod_read_half(at + i) + (uint32_t)by));
@@ -472,7 +481,6 @@ int draw_list(CPUState *cpu) {
 
 struct Register {
     Register() {
-        func_override_add("bof3.wide.memory", kInitRuntime, take_memory, FO_CREDIT_SELF);
         func_override_add("bof3.wide.camera", kCameraUpdate, camera_update, FO_CREDIT_SELF);
         func_override_add("bof3.wide.shapes", kDrawOTag, draw_list, FO_CREDIT_SELF);
         func_override_add("bof3.wide.tiles", kDrawRing, draw_ring, FO_CREDIT_SELF);

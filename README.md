@@ -37,6 +37,7 @@ Your disc is only read, never copied or changed. No BIOS file is needed: the bui
 - [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) by raulcorreia7 and contributors: the decompilation used as a map
 - [bof3-notes](https://github.com/glitch-in-the-herring/bof3-notes) by glitch-in-the-herring: game formulas and file notes
 - [bof3-wiki](https://github.com/kerokline/bof3-wiki) by kerokline: file formats and sound
+- Breath of Fire III: Definitive Edition by TheGreatBen, with Faster Learning by RoSoDude: the changes on the Definitive page, rebuilt from their numbers. No file of the hack is included
 - [font8x8](https://github.com/d7samurai/font8x8): the public-domain letters of the in-game settings menu
 
 Breath of Fire belongs to Capcom. This is an unofficial fan project.

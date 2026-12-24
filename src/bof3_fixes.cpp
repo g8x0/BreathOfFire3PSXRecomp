@@ -1,5 +1,6 @@
 /* Things about the game itself that a player may want put right: the Desert of Death and three slips in the game's code.
  * Names and numbers are from bof3-decomp (area189_13.c, area_encounter_check.c, menu_camp_screen.c, battle_round_end.c). */
+#include "bof3_memory.h"
 #include "bof3_options.h"
 #include "func_override.h"
 #include "mod_plugins.h"
@@ -52,8 +53,7 @@ int enter_area(CPUState *cpu) {
 const char *const kWinds[] = {"NW", "NNW", "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW"};
 
 void say(CPUState *cpu, int x, int y, const std::string &text) {
-    static uint32_t place = 0;
-    if (!place) place = psx_mod_alloc_guest_memory(48, 4);
+    const uint32_t place = bof3_memory(MEMORY_COMPASS);
     if (!place) return;
     for (size_t i = 0; i <= text.size() && i < 48; ++i) psx_mod_write_byte(place + (uint32_t)i, i < text.size() && text[i] != ' ' ? (uint8_t)text[i] : i < text.size() ? 0xFF : 0);
     const uint32_t stack = cpu->gpr[29];

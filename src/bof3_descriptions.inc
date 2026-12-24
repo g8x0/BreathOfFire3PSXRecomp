@@ -328,3 +328,5 @@
 {ACCESSORY, 49, "Range 95, medium zone, less slack"},
 {ACCESSORY, 50, "Range 65, big safe zone"},
 {ACCESSORY, 51, "Range 95, big safe zone"},
+{NEW_SKILL, 80, "Keeps monsters away for 128 steps", 0x40DB},
+{NEW_SKILL, 111, "From the world map to a town", 0x40FA},

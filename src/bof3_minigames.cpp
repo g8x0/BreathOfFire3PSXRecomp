@@ -9,6 +9,8 @@
 
 #include <cstdio>
 
+void bof3_definitive_buttons();                        /* bof3_definitive.cpp */
+
 namespace {
 
 constexpr uint32_t kReadPads = 0x8014AFC0;             /* SYS_UpdateKeyState(): once for every step of the game */
@@ -98,6 +100,7 @@ int read_pads(CPUState *cpu) {
     static Game last = NONE;
     const int help = bof3_option_index("fixes.minigames");
     func_override_call_original(cpu);
+    bof3_definitive_buttons();
     const Game game = help > 0 ? now() : NONE;
     if (game != last) {
         s_wait = 20;

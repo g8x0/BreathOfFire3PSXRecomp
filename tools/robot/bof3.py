@@ -136,6 +136,7 @@ class Game:
             self.cmd("turbo", enabled=1)
             self.frame = self.cmd("pause")["frame"]
             if load:
+                self.cmd("mod_cmd", name="bof3.reserve", args="")      # a state wants our memory to be there
                 self.load(load)
         except BaseException:
             self.close()
@@ -167,11 +168,11 @@ class Game:
                 time.sleep(0.1)
         raise Stuck("no answer from the debug server")
 
-    def cmd(self, name, **fields):
+    def cmd(self, command, **fields):
         """One command. The server takes one per connection."""
         with socket.create_connection(("127.0.0.1", self.port)) as s:
             s.settimeout(40)            # set after connecting: a connect with a time limit costs 15 ms on Windows
-            s.sendall((json.dumps(dict(id=1, cmd=name, **fields)) + "\n").encode())
+            s.sendall((json.dumps(dict(id=1, cmd=command, **fields)) + "\n").encode())
             parts = []
             while not (parts and parts[-1].endswith(b"\n")):
                 data = s.recv(1 << 20)
@@ -179,10 +180,10 @@ class Game:
                     break
                 parts.append(data)
         if not parts:
-            raise Stuck(f"{name}: no reply, see game.log")
+            raise Stuck(f"{command}: no reply, see game.log")
         reply = json.loads(b"".join(parts))
         if not reply.get("ok"):
-            raise Stuck(f"{name}: {reply.get('error') or reply.get('err')}")
+            raise Stuck(f"{command}: {reply.get('error') or reply.get('err')}")
         return reply
 
     def close(self):

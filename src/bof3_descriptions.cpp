@@ -1,11 +1,14 @@
 /* Clear descriptions: our own lines for items, equipment and abilities, which say what each one really does, in numbers.
  * The words are in bof3_descriptions.inc. Without the option the game's own lines show. Names are from bof3-decomp. */
+#include "bof3_memory.h"
 #include "bof3_options.h"
 #include "func_override.h"
 #include "mod_plugins.h"
 #include "cpu_state.h"
 #include <map>
 #include <string>
+
+bool bof3_definitive_skills();                         /* bof3_definitive.cpp: is "New skills" on? */
 
 namespace {
 
@@ -15,7 +18,7 @@ constexpr uint32_t kOwn = 0x7000;                      /* ids from here on are n
 
 constexpr uint32_t kAbilities = 0x801CA70C, kAbilitySize = 0x14, kAbilityLine = 0x12;    /* g_Abilities */
 
-enum Kind { ID = -1, ITEM, WEAPON, ARMOR, ACCESSORY, VITAL, ABILITY };
+enum Kind { ID = -1, ITEM, WEAPON, ARMOR, ACCESSORY, VITAL, ABILITY, NEW_SKILL };    /* NEW_SKILL: an ability, with the option of that name */
 struct Line {
     int kind;                                          /* ID: for the game's line `number`; else for one item of a kind */
     int number;
@@ -60,15 +63,9 @@ uint8_t letter(char c) {
 /* Every line goes into memory that the game itself never uses, before the first one is asked for, and again after a
  * loaded save state brought back a time when they were not there. */
 void write_lines() {
-    static uint32_t start = 0;
-    if (!start) {
-        uint32_t size = 0;
-        for (const Line &l : kLines) size += (uint32_t)std::string(l.text).size() + 1;
-        start = psx_mod_alloc_guest_memory(size, 4);
-        if (!start) return;
-    } else if (psx_mod_read_byte(start) == letter(kLines[0].text[0]) && psx_mod_read_byte(start + 1) == letter(kLines[0].text[1])) {
-        return;
-    }
+    const uint32_t start = bof3_memory(MEMORY_DESCRIPTIONS);
+    if (!start || (!s_by_id.empty() && psx_mod_read_byte(start) == letter(kLines[0].text[0]) &&
+                   psx_mod_read_byte(start + 1) == letter(kLines[0].text[1]))) return;
     uint32_t at = start;
     int own = kOwn;
     for (const Line &l : kLines) {
@@ -112,12 +109,12 @@ struct Register {
 /* Every step of the game. Abilities have no function that hands out their line, so the few that share one get our id
  * in the game's own table. */
 void bof3_descriptions_step() {
-    if (!on() && psx_mod_read_half(kAbilities + kAbilitySize + kAbilityLine) < kOwn) return;
     write_lines();
     for (const Line &l : kLines) {
-        if (l.kind != ABILITY) continue;
+        if (l.kind != ABILITY && l.kind != NEW_SKILL) continue;
+        const bool ours = l.kind == ABILITY ? on() : bof3_definitive_skills();
         uint32_t at = kAbilities + l.number * kAbilitySize + kAbilityLine;
         int now = psx_mod_read_half(at), own = s_by_item[l.kind * 256 + l.number];
-        if (now == (on() ? l.line : own)) psx_mod_write_half(at, (uint16_t)(on() ? own : l.line));
+        if (now == (ours ? l.line : own)) psx_mod_write_half(at, (uint16_t)(ours ? own : l.line));
     }
 }
