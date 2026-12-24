@@ -1,0 +1,21 @@
+1 VERSIONINFO
+FILEVERSION @_numbers@
+PRODUCTVERSION @_numbers@
+FILETYPE 1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Breath of Fire III Recomp"
+      VALUE "FileVersion", "@_version@"
+      VALUE "ProductName", "Breath of Fire III Recomp"
+      VALUE "ProductVersion", "@_version@"
+      VALUE "OriginalFilename", "BreathOfFire3PSXRecomp.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

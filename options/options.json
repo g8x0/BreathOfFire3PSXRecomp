@@ -80,9 +80,9 @@
       "help": "Mixes the music and sounds with more precision than the PlayStation did." },
 
     { "id": "voice.read", "page": "reading", "label": "Read text aloud", "kind": "bool", "store": "game", "default": "false", "clash": "translation",
-      "help": "A Windows voice reads conversations, questions, shop talk, battle messages and level-ups. The next page cuts it off, and the game never waits for it. The spoken lines of the original stay as they are." },
+      "help": "A voice of your computer reads conversations, questions, shop talk, battle messages and level-ups. The next page cuts it off, and the game never waits for it. The spoken lines of the original stay as they are." },
     { "id": "voice.name", "page": "reading", "label": "Voice", "kind": "choice", "store": "game", "default": "default", "list": "voices",
-      "help": "Every voice installed in Windows. More can be added in the Windows settings under Time & language, Speech.",
+      "help": "Every voice installed in Windows. More can be added in the Windows settings under Time & language, Speech. On Linux the desktop chooses the voice.",
       "choices": [["default", "Default"]],
       "when": { "voice.read": ["true"] } },
     { "id": "voice.speed", "page": "reading", "label": "Voice speed", "kind": "choice", "store": "game", "default": "normal",

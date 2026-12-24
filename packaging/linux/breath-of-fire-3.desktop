@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Breath of Fire III
+Comment=Native port of the PlayStation game; needs your own disc
+Exec=AppRun
+Icon=breath-of-fire-3
+Categories=Game;RolePlaying;
+Terminal=false

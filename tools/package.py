@@ -4,8 +4,13 @@
     python tools/build.py --disc <your .cue> --mode release
     python tools/package.py
 
+    python tools/build.py --disc <your .cue> --mode release --linux
+    python tools/package.py --linux
+
+The second pair makes the Linux zip, and with GENSQUASHFS and APPIMAGE_RUNTIME set the AppImage as well (tools/pack_linux.py).
+
 Only the files named here go in: the game, the launcher, the free OpenBIOS, licences. Nothing from a disc, no saves
-and nobody's settings; `check` refuses the folder if something does not belong. Needs the .NET 8 SDK.
+and nobody's settings; `check` refuses the folder if something does not belong. Needs the .NET 8 SDK (Linux: 10) and Pillow.
 """
 import hashlib
 import os
@@ -16,16 +21,20 @@ import subprocess
 import sys
 import zipfile
 
+from PIL import Image
+
+from clean_kit_paths import clean
 import make_recomplauncher
+import pack_linux
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "build" / "release"
+LINUX = "--linux" in sys.argv[1:]
+BUILD = ROOT / "build" / ("release-linux" if LINUX else "release")
 ENGINE = ROOT / "psxrecomp"
-EXE = "BreathOfFire3PSXRecomp.exe"
-LAUNCHER = "Breath of Fire III Companion"
+EXE = "BreathOfFire3PSXRecomp" + ("" if LINUX else ".exe")
+LAUNCHER = "Breath of Fire III Companion" + ("" if LINUX else ".exe")
 
-GAME = [EXE, "BreathOfFire3PSXRecomp.execution.json", "SDL3.dll", "game.toml", "assets/psxrecomp.png",
-        "bios/openbios.bin", "bios/OpenBIOS.LICENSE"]
+GAME = [EXE, "BreathOfFire3PSXRecomp.execution.json", "libSDL3.so.0" if LINUX else "SDL3.dll", "game.toml", "bios/openbios.bin", "bios/OpenBIOS.LICENSE"]
 PLAYERS = {"settings.toml", "bof3.ini", "input.ini", "keybinds.ini"}      # an update must not replace these
 DISC = {".cue", ".bin", ".chd", ".iso", ".img", ".mcd", ".mcr", ".srm", ".sav", ".pst", ".ppf", ".xdelta", ".ips",
         ".bps", ".emi", ".str", ".xa", ".c", ".pdb", ".log", ".psxrpl"}
@@ -45,10 +54,31 @@ def licences(to):
             if f.is_file():
                 name = f"{core.name}-{f.parent.name + '-' if 'third_party' in f.parts else ''}{f.name}"
                 shutil.copy2(f, to / (name if name.endswith((".txt", ".md")) else name + ".txt"))
-    tools = Path(cache("CMAKE_C_COMPILER")).parents[1]
-    shutil.copy2(tools / "deps/share/licenses/SDL3/LICENSE.txt", to / "SDL3-LICENSE.txt")
-    shutil.copy2(tools / "LICENSE.TXT", to / "llvm-mingw-LICENSE.txt")
+    if LINUX:
+        shutil.copy2(Path(cache("SDL3_SOURCE_DIR")) / "LICENSE.txt", to / "SDL3-LICENSE.txt")
+        launcher_parts(to)
+        for f in (BUILD / "licenses").iterdir():         # curl and Mbed TLS
+            shutil.copy2(f, to / f.name)
+    else:
+        tools = Path(cache("CMAKE_C_COMPILER")).parents[1]
+        shutil.copy2(tools / "deps/share/licenses/SDL3/LICENSE.txt", to / "SDL3-LICENSE.txt")
+        shutil.copy2(tools / "LICENSE.TXT", to / "llvm-mingw-LICENSE.txt")
     shutil.copy2(launcher_library() / "LICENSE", to / "CompanionLauncher-LICENSE.txt")
+
+
+def launcher_parts(to):
+    """The Linux launcher is one program with .NET, Avalonia, Skia, HarfBuzz and the Inter font inside."""
+    packs = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget/packages"))
+
+    def newest(name):
+        return max((packs / name).iterdir(), key=lambda p: [int(n) for n in re.findall(r"\d+", p.name)])
+    for name in ("SkiaSharp", "HarfBuzzSharp"):
+        for f in ("LICENSE", "THIRD-PARTY-NOTICES"):
+            shutil.copy2(newest(name.lower() + ".nativeassets.linux") / (f + ".txt"), to / f"{name}-{f}.txt")
+    for f in ("LICENSE", "THIRD-PARTY-NOTICES"):
+        shutil.copy2(newest("microsoft.netcore.app.runtime.linux-x64") / (f + ".TXT"), to / f"dotnet-{f}.txt")
+    for f in (ROOT / "packaging/linux/licenses").iterdir():
+        shutil.copy2(f, to / f.name)
 
 
 def cache(key):
@@ -72,9 +102,7 @@ def launcher_library():
 def clean_paths(folder):
     """The launcher library names its builder's .pdb files by full path. Only debuggers read that name."""
     for dll in folder.glob("Companion.*.dll"):
-        data = dll.read_bytes()
-        dll.write_bytes(re.sub(rb"[A-Za-z]:[\\/][^\0]{1,400}?[\\/]([^\\/\0]+\.pdb)\0",
-                               lambda m: m[1].ljust(len(m[0]), b"\0"), data))
+        dll.write_bytes(clean(dll.read_bytes()))
 
 
 def check(folder):
@@ -95,7 +123,7 @@ def check(folder):
             bad.append(f"{rel}: has a login token in it")
         if b"dear imgui" in data.lower():        # the toolkit's own launcher; this project never ships it
             bad.append(f"{rel}: has recomp-ui in it")
-    for need in (*GAME, LAUNCHER + ".exe", "recomplauncher.json", "README.md", "LICENSE", "licenses/psxrecomp-LICENSE.txt"):
+    for need in (*GAME, LAUNCHER, "recomplauncher.json", "README.md", "LICENSE", "licenses/psxrecomp-LICENSE.txt"):
         if not (folder / need).is_file():
             bad.append(f"{need}: missing")
     if bad:
@@ -107,15 +135,24 @@ def main():
     built = (BUILD / "psx_game_version.txt").read_text().strip()
     if version not in built:
         sys.exit(f"the game in build/release is version {built}, VERSION says {version}: build it again")
-    name = f"breathoffire3-{version}-windows-x64"
+    name = f"breathoffire3-{version}-" + ("linux-x64" if LINUX else "windows-x64")
     stage, archive = ROOT / "dist" / name, ROOT / "dist" / (name + ".zip")
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
     for f in GAME:
         (stage / f).parent.mkdir(exist_ok=True)
         shutil.copy2(BUILD / f, stage / f)
-    subprocess.run(["dotnet", "publish", "launcher/Game.Companion.csproj", "-c", "Release", "-o", str(stage),
-                    "--nologo", "-v", "quiet", "-m:4"], cwd=ROOT, check=True)
+    (stage / "assets").mkdir()                     # the picture of the game's window; the toolkit looks for this name
+    Image.open(ROOT / "assets/bof3.ico").convert("RGBA").save(stage / "assets/psxrecomp.png")
+    if LINUX:
+        subprocess.run(["llvm-strip", "--strip-all", str(stage / EXE)], check=True)
+        project, extra = "launcher/desktop/Game.Companion.Desktop.csproj", ["-r", "linux-x64", "--self-contained", "-p:PublishSingleFile=true"]
+        (stage / "VERSION").write_text(version + "\n", newline="\n")        # packaging/linux/AppRun compares it
+    else:
+        project, extra = "launcher/Game.Companion.csproj", []
+    # Avalonia's build package would otherwise start a program that reports the build to its makers.
+    subprocess.run(["dotnet", "publish", project, "-c", "Release", *extra, "-o", str(stage), "--nologo", "-v", "quiet", "-m:4"],
+                   cwd=ROOT, check=True, env=dict(os.environ, AVALONIA_TELEMETRY_OPTOUT="1"))
     for f in stage.glob("*.pdb"):
         f.unlink()
     clean_paths(stage)
@@ -125,14 +162,23 @@ def main():
     make_recomplauncher.main(stage / "recomplauncher.json")
     licences(stage / "licenses")
     check(stage)
+    made = [archive]
     archive.unlink(missing_ok=True)
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for f in sorted(stage.rglob("*")):
-            if f.is_file():
-                z.write(f, f"{name}/{f.relative_to(stage).as_posix()}")
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    (ROOT / "dist" / (name + ".zip.sha256")).write_text(f"{digest}  {archive.name}\n")
-    print(f"{archive} {archive.stat().st_size / 1e6:.1f} MB\n{digest}")
+    if LINUX:
+        pack_linux.make_zip(str(stage), str(archive))
+        tools = [os.environ.get(n) for n in ("GENSQUASHFS", "APPIMAGE_RUNTIME")]
+        if all(tools):
+            made.append(ROOT / "dist" / f"BreathOfFire3-{version}-Linux-x64.AppImage")
+            pack_linux.make_appimage(str(stage), str(ROOT / "packaging/linux"), str(ROOT / "assets/bof3.ico"), str(made[1]), *tools)
+    else:
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for f in sorted(stage.rglob("*")):
+                if f.is_file():
+                    z.write(f, f"{name}/{f.relative_to(stage).as_posix()}")
+    for f in made:
+        digest = hashlib.sha256(f.read_bytes()).hexdigest()
+        f.with_name(f.name + ".sha256").write_text(f"{digest}  {f.name}\n", newline="\n")
+        print(f"{f} {f.stat().st_size / 1e6:.1f} MB\n{digest}")
 
 
 if __name__ == "__main__":

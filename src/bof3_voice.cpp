@@ -32,6 +32,10 @@
 #define NOMINMAX
 #include <windows.h>
 #include <sapi.h>
+#elif defined(__linux__)
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -222,6 +226,44 @@ void speaker() {
     CoUninitialize();
 }
 
+#elif defined(__linux__)
+/* The desktop's own reader (speech-dispatcher), through its spd-say command. It takes the text and speaks by itself; without
+ * it nothing is read and the captions still work. */
+void speaker() {
+    const char *driver = std::getenv("SDL_AUDIODRIVER");
+    const bool quiet = driver && !std::strcmp(driver, "dummy");
+    bool there = !quiet, spoke = false;
+    const auto tell = [&](const std::string &text, const Settings &s) {
+        const std::string rate = std::to_string(s.rate * 10), volume = std::to_string(s.volume * 2 - 100);
+        const char *argv[] = {"sh", "-c", "command -v spd-say >/dev/null || exit 7; spd-say -C; [ -z \"$1\" ] || exec spd-say -r \"$2\" -i \"$3\" -- \"$1\"",
+                              "sh", text.c_str(), rate.c_str(), volume.c_str(), nullptr};
+        pid_t child;
+        int result = 0;
+        if (posix_spawnp(&child, "sh", nullptr, nullptr, const_cast<char *const *>(argv), environ)) return false;
+        waitpid(child, &result, 0);
+        return !(WIFEXITED(result) && WEXITSTATUS(result) == 7);
+    };
+    std::unique_lock<std::mutex> lock(s_lock);
+    for (;;) {
+        s_wake.wait(lock, [] { return s_quit || !s_queue.empty(); });
+        if (s_quit) break;
+        const std::string text = std::move(s_queue.front());
+        s_queue.pop_front();
+        const Settings settings = s_settings;
+        lock.unlock();
+        if (there) {
+            spoke = there = tell(text, settings);
+            if (!there) std::fprintf(stderr, "bof3: no spd-say (speech-dispatcher) to read with\n");
+        }
+        lock.lock();
+    }
+    lock.unlock();
+    if (spoke) tell("", {});
+}
+#else
+void speaker() {}
+#endif
+
 void speak(const std::string &text) {
     std::lock_guard<std::mutex> lock(s_lock);
     if (s_quit) return;
@@ -230,9 +272,6 @@ void speak(const std::string &text) {
     s_queue.push_back(text);
     s_wake.notify_one();
 }
-#else
-void speak(const std::string &) {}
-#endif
 
 /* ------------------------------------------------------------------ what is shown and said */
 

@@ -29,7 +29,7 @@ If something goes wrong, please [open an issue](https://github.com/rages4calm/Br
 - Less flashing, filters for colour-blind players, brightness and colour, a soft glow, and old-screen looks
 - Field Guide in the settings menu: what to do next, where the dragon genes, masters and fish are, and what can be lost for good. It reads your own game
 - [Lifetime numbers and a speedrun timer](docs/STATS.md) with splits, for those who want them
-- [Text read aloud and large captions](docs/READ_ALOUD.md): conversations, battles and level-ups, with any voice installed in Windows
+- [Text read aloud and large captions](docs/READ_ALOUD.md): conversations, battles and level-ups, with any voice installed in Windows (on Linux, the desktop's own voice)
 - [RetroAchievements](docs/RETROACHIEVEMENTS.md) in Casual mode (new: not yet proven with a real unlock)
 - [Picture packs](docs/PICTURES.md) and [music packs](docs/MUSIC.md) made by players, and a jukebox with every song of the game
 - Clearer descriptions, treasure hints, help with the minigames, studying with masters from the menu

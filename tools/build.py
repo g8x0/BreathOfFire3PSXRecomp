@@ -29,6 +29,7 @@ def main():
     p.add_argument("--disc", type=Path, required=True)
     p.add_argument("--mode", choices=("quick", "release", "debug"), default="release")
     p.add_argument("--jobs", type=int, default=8)
+    p.add_argument("--linux", action="store_true", help="the Linux game, made on another system: cmake/linux_x64_toolchain.cmake")
     p.add_argument("--step", choices=("all", "generate", "build"), default="all")
     a = p.parse_args()
     disc = a.disc.resolve(strict=True)
@@ -49,7 +50,10 @@ def main():
                    "-DCMAKE_BUILD_TYPE=" + ("Debug" if a.mode == "quick" else "Release"),
                    "-DPSXRECOMP_ROOT=" + ENGINE.as_posix(),
                    "-DPython3_EXECUTABLE=" + Path(sys.executable).as_posix())
-        run(sys.executable, cli, "rebuild", *common, "--build-dir", ROOT / "build" / a.mode, "--no-pgo",
+        if a.linux:
+            options += ("-DCMAKE_TOOLCHAIN_FILE=" + (ROOT / "cmake/linux_x64_toolchain.cmake").as_posix(),
+                        *(f"-D{name}={os.environ[name]}" for name in ("PKG_CONFIG_EXECUTABLE", "WAYLAND_SCANNER") if name in os.environ))
+        run(sys.executable, cli, "rebuild", *common, "--build-dir", ROOT / "build" / (a.mode + "-linux" * a.linux), "--no-pgo",
             "--no-toolchain-download", *("--cmake-extra=" + o for o in options))
 
 

@@ -53,7 +53,7 @@ def main(out):
             "dumps": [{"name": "USA", "size": disc["known_sizes"][0], "crc32": disc["known_crc32"][0]}],
         }],
         "start": {
-            "program": ["BreathOfFire3PSXRecomp.exe"],
+            "program": ["BreathOfFire3PSXRecomp.exe", "BreathOfFire3-Linux-x64.AppImage", "BreathOfFire3PSXRecomp"],
             "args": ["--no-launcher", "--data-dir", "{data}", "--disc", "{input:game}"],
         },
         "config": [

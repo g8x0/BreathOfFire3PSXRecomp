@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The Linux launcher. It also builds on Windows, to check it. Publish self-contained: -r linux-x64 -->
+  <!-- The Linux launcher (tools/package.py linux). It also builds and runs on Windows, for testing. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <!-- Part of the program. .NET 10.0.15 is the first that takes OpenSSL 4, the only one some new Linux systems have. -->
+    <!-- Part of the program (self-contained). .NET 10.0.15 is the first that takes OpenSSL 4, the only one Fedora 45 has. -->
     <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
     <OutputType>WinExe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -13,11 +13,12 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- SteamOS and small distributions ship without ICU, which .NET otherwise refuses to start without. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- No path of the PC it was built on in the program. -->
     <DebugType Condition="'$(Configuration)'=='Release'">none</DebugType>
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../..'))=/src</PathMap>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../*.cs" Exclude="../Program.cs" Link="Launcher/%(Filename)%(Extension)" />
+    <Compile Include="../*.cs" Exclude="../Program.cs" Link="Shared/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../options/options.json" LogicalName="options.json" />
     <EmbeddedResource Include="../../game.toml" LogicalName="game.toml" />
     <EmbeddedResource Include="../../docs/images/logo.png" LogicalName="logo.png" />
@@ -29,4 +30,14 @@
     <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.21.0]" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
   </ItemGroup>
+  <!-- The library's packages name their builder's .pdb files by full path; the program gets copies without it. -->
+  <Target Name="CleanKitPaths" AfterTargets="ResolvePackageAssets" Condition="'$(Configuration)'=='Release'">
+    <PropertyGroup><CleanKit>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)kit/</CleanKit></PropertyGroup>
+    <ItemGroup><KitDll Include="@(RuntimeCopyLocalItems)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('Companion.Launcher.'))" /></ItemGroup>
+    <Exec Condition="'@(KitDll)'!=''" Command="python -I &quot;$(MSBuildProjectDirectory)/../../tools/clean_kit_paths.py&quot; &quot;$(CleanKit)&quot; @(KitDll->'&quot;%(FullPath)&quot;', ' ')" />
+    <ItemGroup>
+      <RuntimeCopyLocalItems Remove="@(KitDll)" />
+      <RuntimeCopyLocalItems Include="@(KitDll->'$(CleanKit)%(Filename)%(Extension)')" />
+    </ItemGroup>
+  </Target>
 </Project>

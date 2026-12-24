@@ -1088,8 +1088,12 @@ def laser(g):
             return False
         g.step(120, "DOWN", "LEFT")
         g.play_on(3000)
-    g.lead(5)                                # only Momo can read it
-    return press(g, (64, 94), (0, -1), 0)
+    before = g.flags()
+    for _ in range(4):
+        if g.lead(5) and press(g, (64, 94), (0, -1), 0) and g.flags() != before:     # only Momo can read it
+            return True
+        g.go((62, 96))
+    return False
 
 
 def plates(g):

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cwchar>
 #include <filesystem>
@@ -119,6 +120,7 @@ bool write_locked() {
  * written before that, so it is settled here with the same function, which main() then finds done. */
 std::string player_folder() {
     namespace fs = std::filesystem;
+    bool version = false;
 #if defined(PSX_SDL3)
     const char *base = SDL_GetBasePath();
     const std::string beside = base ? base : "";
@@ -129,14 +131,22 @@ std::string player_folder() {
 #endif
     fs::path asked;
 #ifdef _WIN32
+    for (int i = 1; i < __argc; ++i)
+        if (__wargv ? !std::wcscmp(__wargv[i], L"--version") : __argv && !std::strcmp(__argv[i], "--version")) version = true;
     for (int i = 1; i + 1 < __argc; ++i)
         if (__wargv ? !std::wcscmp(__wargv[i], L"--data-dir") : __argv && !std::strcmp(__argv[i], "--data-dir"))
             asked = fs::u8path(beside) / (__wargv ? fs::path(__wargv[i + 1]) : fs::path(__argv[i + 1]));
 #else
     std::ifstream line("/proc/self/cmdline", std::ios::binary);
     for (std::string word; std::getline(line, word, '\0');)
-        if (word == "--data-dir" && std::getline(line, word, '\0')) asked = fs::u8path(beside) / word;
+        if (word == "--version") version = true;
+        else if (word == "--data-dir" && std::getline(line, word, '\0')) asked = fs::u8path(beside) / word;
 #endif
+    if (version) {                  /* before anything is written or opened */
+        std::puts("Breath of Fire III Recomp " BOF3_VERSION);
+        std::fflush(stdout);
+        std::_Exit(0);
+    }
     if (!psx_host_data_dir_settle(asked)) return beside;
     const fs::path data = psx_host_data_dir();
     const auto text = (data / "").u8string();
