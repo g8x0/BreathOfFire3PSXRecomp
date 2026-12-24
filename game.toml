@@ -1,0 +1,40 @@
+# Breath of Fire III (USA) 1.0, SLUS-00422. Identity only: no game data.
+# First written by the toolkit's tools/new_project_layout/probe_disc.py.
+
+[game]
+name = "Breath of Fire III"
+id = "SLUS-00422"
+players = 1
+exe = "build/disc/SLUS_004.22"
+disc = "build/disc/Breath of Fire III (USA).cue"   # never copied there; pass --disc
+load_address = "0x80096800"
+entry_pc = "0x8014AA0C"
+text_size = "0x00160800"
+stack_base = "0x801FFFF0"
+
+[prepare_disc]
+out_dir = "build/disc"
+bin_name = "Breath of Fire III (USA) (Track 1).bin"
+cue_name = "Breath of Fire III (USA).cue"
+boot_exe = "SLUS_004.22"
+known_sizes = [442938048]
+known_md5 = ["9dd9a7c934b8b59d0ce76b0f25d18176"]
+known_sha1 = ["5745d9dde965ed0ec673ba071deb762355fa3e1a"]
+known_crc32 = ["4d5b0d4b"]
+
+[recompiler]
+seeds = "seeds/ghidra_funcs.txt"
+out_dir = "build/generated/game"
+strict = true
+
+[runtime]
+window_title = "Breath of Fire III"
+memcard_dir = "saves"
+overlay_cache = true
+
+[video]
+renderer = "opengl"
+aspect_ratio = "4:3"
+
+[controller]
+default_mode = "digital"

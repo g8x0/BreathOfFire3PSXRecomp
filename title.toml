@@ -1,0 +1,10 @@
+# Read by psxrecomp/cmake/PsxTitle.cmake.
+[title]
+executable = "BreathOfFire3PSXRecomp"
+players = 1
+preloaded_mods = "NONE"
+
+[build]
+netplay = false
+# The toolkit's MIT OpenBIOS only. No Sony BIOS is needed to build or play.
+bios_stems = ["OpenBIOS"]

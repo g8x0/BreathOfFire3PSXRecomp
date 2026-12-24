@@ -75,3 +75,9 @@ retroachievements.token
 __pycache__/
 *.pyc
 .DS_Store
+
+# Written by the toolkit while building or testing
+*.psxrpl
+psx_last_run_report.json
+psx_freeze_heartbeat.json
+/keybinds.ini

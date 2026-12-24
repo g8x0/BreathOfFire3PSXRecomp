@@ -2,7 +2,7 @@
 
 **Breath of Fire III** (PlayStation, USA, SLUS-00422, version 1.0) as a native game, built on [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp) from your own disc.
 
-**Status: just started.** Nothing runs yet and there is nothing to download.
+**Status: early.** It builds on Windows and reaches the title screen and the name entry screen. Nothing past that has been tested, and there is nothing to download.
 
 > **Bring your own disc.** No game data, BIOS, music, hack or translation is in this repository or will be in any release.
 
@@ -16,6 +16,18 @@
 - Randomizer, then Archipelago
 
 It will play like the original until you turn something on. Every option will be in the Breath of Fire III Companion launcher and in the in-game menu.
+
+## Building (developers, Windows)
+
+You need Git, Python 3.11 or newer, and the toolkit's [Windows compiler package](https://github.com/RetroPortingToolKit/RetroPorting-Toolchains/releases) with its `bin` folder on PATH.
+
+```
+git clone --recurse-submodules https://github.com/rages4calm/BreathOfFire3PSXRecomp.git
+cd BreathOfFire3PSXRecomp
+python tools/build.py --disc "path/to/Breath of Fire III (USA).cue"
+```
+
+Your disc is only read, never copied or changed. No BIOS file is needed: the build uses the toolkit's free OpenBIOS. The game is written to `build/release`.
 
 ## Credits
 
