@@ -2,6 +2,7 @@
 presses at the right moment. `play(game)` returns True when one was on."""
 
 FLAGS = 0x801448D8 + 0x5B0
+ITEM_IDS, ITEM_COUNTS, ACTORS = 0x801C893C, 0x801C8950, 0x80143FC8
 VARS = 0x80146864       # the small numbers a scene keeps for itself
 
 
@@ -196,12 +197,56 @@ def climb(g):
     (beams if (102, 28) in g.reach() else lift)(g)
 
 
+def give(g, category, item):
+    """Put one of something in the bag that the story wants to have been bought. 0 items, 1 weapons, 2 armour."""
+    ids, counts = g.u32(ITEM_IDS + 4 * category), g.u32(ITEM_COUNTS + 4 * category)
+    row = g.read(ids, 128)
+    if item not in row:
+        at = row.find(b"\0")
+        g.w8(ids + at, item)
+        g.w8(counts + at, 1)
+
+
+def machine(g):
+    """The lighthouse: a Flame Chrysm goes into the machine."""
+    give(g, 1, 71)
+    if not g.u8(FLAGS + 6 * 8 + 4) >> 5 & 1:
+        use(g, (94, 52), (0, -1))
+    use(g, (94, 46), (0, -1))
+
+
+def needle(g):
+    """The lighthouse console: a needle runs up and down; stop it in the middle when the light is nearest."""
+    for _ in range(6000):
+        if g.state()["free"]:
+            return
+        dials = [g.read(ACTORS + i * 0x74, 0x40) for i in range(20)]
+        dials = [a for a in dials if a[0] and a[5] in (0x4A, 0x4C) and a[1] == 2]
+        if any(a[0x36] == 8 and 28 <= a[0x2E] <= 32 for a in dials):
+            g.tap("CROSS", 2, 60)
+        g.step(1 if dials else 6)
+
+
 # (area, scenario, step of the scene, parts of that step) -> who plays it
-GAMES = {(8, 1, 6): ((18, 19), chop)}
+GAMES = {(8, 1, 6): ((18, 19), chop), (77, 6, 13): (range(256), needle)}
+
+
+def dress(g):
+    """Beyd wants a weapon and armour before the training goes on: a Claymore and Scale Mail."""
+    at = 0x801448D8 + 0x90 + 7 * 0xA4 + 0x0E
+    g.w8(at, 8)
+    g.w8(at + 3, 10)
+    for _ in range(12):
+        g.tap("TRIANGLE", 4, 30)
+        if g.state()["mode"] != "ability menu":
+            return
 
 
 def play(g):
     s = g.state()
+    if s["mode"] == "ability menu" and s["scenario"] == 6 and s["area"] in (94, 92):
+        dress(g)
+        return True
     found = GAMES.get((s["area"], s["scenario"], s["scene"][3]))
     if not found or s["scene"][4] not in found[0]:
         return False

@@ -464,8 +464,11 @@ class Game:
 
     def weaken(self):
         """Leave ordinary enemies one hit from defeat. Those the story decides about (65535 HP) are left alone."""
-        for e in self.enemies():
-            if 1 < e["hp"] <= e["max"] < 60000:
+        rows = self.enemies()
+        for e in rows:
+            if e["name"] == "Beyd" and len(rows) > 1:   # on our side against Zig
+                self.w16(ENEMIES + e["slot"] * 0x118 + 0x94, e["max"])
+            elif 1 < e["hp"] <= e["max"] < 60000:
                 self.w16(ENEMIES + e["slot"] * 0x118 + 0x94, 1)
         self.heal()
 
@@ -493,7 +496,12 @@ class Game:
             elif self.cheat and turn % 20 == 0:
                 self.weaken() if turn < 1200 else None      # a fight that will not end may be one to lose
             turn += 1
-            self.tap("CROSS", 3, 7)
+            if s["area"] == 92 and len(self.enemies()) > 1:   # Beyd's duel: guard, helping openly loses it
+                self.step(3, "RIGHT")
+                self.step(3, "RIGHT", "CROSS")
+                self.step(4)
+            else:
+                self.tap("CROSS", 3, 7)
         raise Stuck(f"battle not over after {frames} frames: {self.enemies()}")
 
     # --- walking ----------------------------------------------------------------------------
