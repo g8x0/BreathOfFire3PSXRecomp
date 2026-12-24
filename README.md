@@ -23,6 +23,7 @@ If something goes wrong, please [open an issue](https://github.com/rages4calm/Br
 - Rewind, fast-forward and save states
 - The changes of Definitive Edition, each with its own switch
 - Whole hacks and fan translations from your own files: add the patch in the launcher (`.xdelta`, `.ppf`, a `.zip` or `.7z`, or a disc you patched). Each has its own saves, and your disc is not changed
+- A guard at McNeil's manor who freezes the original game when spoken to now answers
 - Correct directions for the Desert of Death, a compass and a short way
 - The mouse: point and click in every menu and in battle, hold to walk. Circle or cross for yes and back
 - Always run (or run twice as fast), a bag that keeps itself in order, experience for the characters who stay behind

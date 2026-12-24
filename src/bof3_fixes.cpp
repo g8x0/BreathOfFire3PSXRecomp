@@ -63,6 +63,24 @@ void say(CPUState *cpu, int x, int y, const std::string &text) {
     cpu->gpr[29] = stack;
 }
 
+/* Talking can run one of the area's lists of small steps. Some numbers have no list, and the last of the four guards at the
+ * door of McNeil's manor (area 26) asks for number 16 where 0 to 15 exist: the game then reads whatever is there and never comes
+ * back. He gets the words of the guard beside him; everywhere else a list that is not there is empty. Always on. */
+constexpr uint32_t kRunSteps = 0x801A3F3C;             /* Area_RunSetupRecords(list) */
+constexpr uint32_t kAreaLoads = 0x8017F974;
+enum { MANOR_COURTYARD = 26, GUARDS_LAST_LIST = 15 };
+
+int run_steps(CPUState *cpu) {
+    const auto real = [](uint32_t at) { return at >= 0x80010000 && at < 0x80200000; };
+    if (real(cpu->gpr[4]) || psx_mod_read_word(kRunSteps) != 0x3C028014) return 0;     /* or something else is loaded there */
+    if (cpu->gpr[4] && psx_mod_read_half(kArea) == MANOR_COURTYARD) {
+        const uint32_t lists = psx_mod_read_word(psx_mod_read_word(kAreaLoads + MANOR_COURTYARD * 4) + 4);
+        const uint32_t list = real(lists) ? psx_mod_read_word(lists + GUARDS_LAST_LIST * 4) : 0;
+        if (real(list)) { cpu->gpr[4] = list; return 0; }
+    }
+    return 1;
+}
+
 /* The steps to the next battle are doubled for the Holy Mantle, but only the lowest eight bits are kept: in the quietest
  * places, which start at 120, some rolls come out as 2 to 46 steps in place of 258 to 302. The Bell Collar halves them. */
 constexpr uint32_t kRollSteps = 0x801B3CCC;            /* Area_EncounterRollThreshold(only shorten) */
@@ -156,6 +174,7 @@ namespace {
 struct Register {
     Register() {
         func_override_add("bof3.fixes.desert.walk", kEnterArea, enter_area, FO_CREDIT_SELF);
+        func_override_add("bof3.fixes.missing_steps", kRunSteps, run_steps, FO_CREDIT_SELF);
         func_override_add("bof3.fixes.holy_mantle", kRollSteps, roll_steps, FO_CREDIT_SELF);
         func_override_add("bof3.fixes.group_heal.40", kHealParty[0], heal_40, FO_CREDIT_SELF);
         func_override_add("bof3.fixes.group_heal.120", kHealParty[1], heal_120, FO_CREDIT_SELF);

@@ -80,6 +80,7 @@ class Explorer:
         while True:                          # flags far ahead can be set early: only believe the next ten
             near = [i for i in range(last + 1, min(last + 11, len(self.guide)))
                     if (i == last + 1 or self.guide[i].get("flag", "")[:3] != "20."       # row 20 holds switches, not the story
+                                       and "party" not in self.guide[i]                  # may be so by chance
                                        and not self.guide[i].get("early"))
                     and self.reached(i, self.guide[i])]
             if not near:
