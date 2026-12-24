@@ -681,7 +681,8 @@ def sail(g, goals, limit=6000):
     """Sail to the nearest of these cells. True there; False when there is no way; None when something else starts."""
     from collections import deque
     ground, end, shut = g.ground(), g.frame + limit, set()
-    goals = {tuple(c) for c in goals}
+    moving = goals if callable(goals) else None      # something to catch: the goals change all the time
+    goals = set() if moving else {tuple(c) for c in goals}
 
     def wet(x, y):
         return 0 <= x < ground.w and 0 <= y < ground.h and (x, y) not in shut \
@@ -695,7 +696,12 @@ def sail(g, goals, limit=6000):
             g.step(1)
             continue
         x, y = int(x), int(y)
+        if moving:
+            goals = moving()
         if (x, y) in goals:
+            if moving:
+                g.step(4)
+                continue
             return True
         start = x, y, g.u8(0x80145E98)
         came, queue, at = {start: None}, deque([start]), None
@@ -712,10 +718,13 @@ def sail(g, goals, limit=6000):
                     came[to] = at, key
                     queue.append(to)
         else:
+            if moving:                       # in shallow water just now
+                g.step(10)
+                continue
             return False
         while came[at] and came[at][0] != start:
             at = came[at][0]
-        g.step(6, came[at][1])
+        g.step(6, came[at][1], *(["CIRCLE"] if moving and came[at][1] == "UP" else []))  # full steam, ahead only
         if g.spot() == (x, y):
             g.step(10, came[at][1])
             if afloat(g) and g.spot() == (x, y):
@@ -839,14 +848,52 @@ def well(g):
 GAMES[68, 11, 5] = range(7, 14), well
 
 
+SHISU = 0x801DA028       # held x4, used x4, kneaded, button, row
+
+
 def cook(g):
-    """The special meal for the mayor: 1 mackerel and 9 seeds in the mix, then taste."""
-    g.step(60)
-    for button in ["DOWN", "CROSS", "DOWN"] + ["CROSS"] * 9 + ["UP", "UP", "CROSS"]:
-        g.tap(button, 2, 6)
-    for _ in range(12):                      # the kneading takes a while
-        g.step(200)
-        g.tap("RIGHT", 2, 6)
-        g.tap("CROSS", 2, 60)
+    """The special meal for the mayor: 1 mackerel and 9 seeds in the mix, kneaded once."""
+    for _ in range(300):
         if g.state()["mode"] != "shisu":
-            break
+            return
+        step, sub = g.read(0x80148650, 2)
+        held = g.read(SHISU, 12)
+        fish, seeds = held[4], held[5]
+        if step != 2 or sub not in (0, 1):
+            g.step(8)
+        elif sub == 0 and fish and seeds >= 9:
+            g.tap("CROSS" if bool(held[9]) == bool(held[8]) else "RIGHT", 2, 10)
+        elif sub == 0:
+            g.tap("DOWN", 2, 10)
+        elif seeds >= 9:
+            g.tap("UP", 2, 10)
+        elif held[10] == 0:
+            g.tap("DOWN" if fish else "CROSS", 2, 10)
+        else:
+            g.tap("CROSS" if held[10] == 1 else "UP", 2, 10)
+
+
+def ram(g):
+    """The black ship sails round and round the island: come up from behind and run into it."""
+    seen = []
+
+    def ship():
+        x, y = struct.unpack("<ii", g.read(FISH + 30 * 0x98 + 0x34, 8))
+        seen.append((x / 65536, y / 65536, g.frame))
+        old = next((s for s in reversed(seen) if seen[-1][2] - s[2] >= 60), seen[0])
+        return seen[-1][:2], (seen[-1][0] - old[0], seen[-1][1] - old[1])
+
+    def behind():
+        (x, y), (dx, dy) = ship()
+        far = max((dx * dx + dy * dy) ** 0.5, 0.01)
+        dx, dy = dx / far, dy / far
+        mx, my = g.spot()
+        astern = -((mx - x) * dx + (my - y) * dy)
+        back = 0 if astern > 1 and abs((mx - x) * dy - (my - y) * dx) < astern else 3
+        x, y = x - dx * back, y - dy * back
+        return {(int(x) + i, int(y) + j) for i in range(2) for j in range(2)}
+
+    for _ in range(90):                      # its course
+        ship()
+        g.step(1)
+    return sail(g, behind, 20000)

@@ -211,9 +211,14 @@ class Explorer:
         """One leg of the voyage: to the step's own spot, or to the shore that leads on."""
         g, step, area = self.g, self.goal(), self.g.u16(0x80143F00)
         goals, way = step.get("areas", ()), step.get("way", [])
+        if step.get("do") == "ram" and area in goals:
+            done = minigames.ram(g)
+            if not minigames.afloat(g):
+                g.play_on(30000)
+            return self.news("ram"), (area, "ram", str(done))
         cells = [tuple(c) for c in step.get("at", ())] if area in goals else []
         if not cells:
-            left = {} if area in goals else self.far([way[way.index(area) + 1]] if area in way[:-1] else goals)
+            left = {step.get("to"): 0} if area in goals else self.far([way[way.index(area) + 1]] if area in way[:-1] else goals)
             exits = g.exits()
             best = min((left.get(e["to"], 99) for e in exits), default=99)
             cells = [c for e in exits if left.get(e["to"], 99) == best for c in e["cells"]]
