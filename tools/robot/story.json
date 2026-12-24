@@ -315,7 +315,7 @@
   {"areas": [134], "flag": "12.48", "note": "Keep going, the scene runs by itself."},
   {"areas": [134], "flag": "12.1", "at": [[31, 36], [32, 36], [31, 37], [32, 37], [31, 38], [32, 38]], "boss": true, "minigame": true, "note": "Walk to the bow; run to the right when chased, then fight the monster."},
   {"areas": [134], "flag": "12.45", "at": [[46, 41], [47, 41], [46, 42], [47, 42]], "note": "Walk back along the deck."},
-  {"areas": [126], "to": 126, "note": "The landing runs by itself."},
+  {"areas": [134], "to": 126, "note": "Climb down the ladder in the deck; the landing runs by itself.", "do": "hatch", "from": [[45, 41]]},
   {"areas": [126], "flag": "13.0", "note": "The scene runs by itself; choose the party when asked."},
   {"areas": [155], "flag": "13.2", "at": [[2, 48], [2, 49]], "way": [126, 155], "note": "Leave the wreck and walk out of the town on the west side."},
   {"areas": [153, 154, 155, 194], "flag": "13.3", "note": "The camp scenes run by themselves."},

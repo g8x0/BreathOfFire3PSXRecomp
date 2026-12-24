@@ -1018,3 +1018,20 @@ def boost(g):
             break
         g.step(2)
     return g.talk(momo["slot"]) and g.play_on(20000)
+
+
+def chase(g):
+    """Run from the monster on the deck: RIGHT, quickly."""
+    g.tap("RIGHT", 2, 2)
+
+
+GAMES[134, 12, 9] = (18,), chase
+
+
+def hatch(g):
+    """Down the ladder in the deck of the black ship; the last scene there starts on the way."""
+    if not g.go((45, 41)):
+        return False
+    g.step(40, "RIGHT", "DOWN")
+    g.step(120, "DOWN")
+    return g.play_on(30000)
