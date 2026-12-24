@@ -19,6 +19,7 @@
 - Field Guide in the settings menu: what to do next, where the dragon genes, masters and fish are, and what can be lost for good. It reads your own game
 - [Lifetime numbers and a speedrun timer](docs/STATS.md) with splits, for those who want them
 - [Text read aloud and large captions](docs/READ_ALOUD.md): conversations, battles and level-ups, with any voice installed in Windows
+- [RetroAchievements](docs/RETROACHIEVEMENTS.md) in Casual mode (new: not yet proven with a real unlock)
 - [Picture packs](docs/PICTURES.md) and [music packs](docs/MUSIC.md) made by players, and a jukebox with every song of the game
 - Clearer descriptions, treasure hints, help with the minigames, studying with masters from the menu
 
@@ -49,6 +50,7 @@ Your disc is only read, never copied or changed. No BIOS file is needed: the bui
 - [bof3-notes](https://github.com/glitch-in-the-herring/bof3-notes) by glitch-in-the-herring: game formulas and file notes
 - [bof3-wiki](https://github.com/kerokline/bof3-wiki) by kerokline: file formats and sound
 - Breath of Fire III: Definitive Edition by TheGreatBen, with Faster Learning by RoSoDude: the changes on the Definitive page, rebuilt from their numbers. No file of the hack is included
+- [rcheevos](https://github.com/RetroAchievements/rcheevos) by the RetroAchievements team: checking achievements
 - [dr_libs](https://github.com/mackron/dr_libs) by David Reid and [stb_vorbis](https://github.com/nothings/stb) by Sean Barrett: reading the sound files of music packs
 - [font8x8](https://github.com/d7samurai/font8x8): the public-domain letters of the in-game settings menu
 

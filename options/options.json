@@ -9,7 +9,8 @@
     { "id": "fixes", "label": "Fixes", "about": "Places where the game itself went wrong or is known to stop people. As shipped, nothing is changed." },
     { "id": "definitive", "label": "Definitive", "about": "The changes of the hack Definitive Edition by TheGreatBen, each on its own. As shipped, nothing is changed." },
     { "id": "packs", "label": "Packs", "about": "Pictures and music made by other players, in place of the game's own. No pack comes with the game." },
-    { "id": "game", "label": "Game", "about": "Starting up, rewinding and other helpers." }
+    { "id": "game", "label": "Game", "about": "Starting up, rewinding and other helpers." },
+    { "id": "retroachievements", "label": "RetroAchievements", "about": "Earn the achievements for Breath of Fire III on retroachievements.org while you play, in Casual mode. New, and not yet proven with a real unlock." }
   ],
   "options": [
     { "id": "video.fullscreen", "page": "display", "label": "Full screen", "kind": "choice", "number": true, "store": "settings", "default": "0",
@@ -245,6 +246,9 @@
       "help": "Keeps the last seconds of play so you can step back. Uses more memory." },
     { "id": "video.rewind_depth", "page": "game", "label": "Rewind length", "kind": "choice", "number": true, "store": "settings", "default": "100",
       "help": "How many steps back are kept.", "when": { "video.rewind": ["true"] },
-      "choices": [["50", "Short"], ["100", "Normal"], ["150", "Long"], ["200", "Longest"]] }
+      "choices": [["50", "Short"], ["100", "Normal"], ["150", "Long"], ["200", "Longest"]] },
+
+    { "id": "retroachievements.enabled", "page": "retroachievements", "label": "Use RetroAchievements", "kind": "bool", "store": "game", "default": "true", "clash": "any",
+      "help": "Unlocks achievements while you play, once you are signed in. Without a sign-in the game never contacts the site. Casual only: save states and rewind rule out Hardcore." }
   ]
 }

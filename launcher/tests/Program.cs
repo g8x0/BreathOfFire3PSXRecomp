@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Companion.Launcher.Core;
 using Companion.Launcher.Input;
+using Companion.Launcher.RetroAchievements;
 using Companion.Launcher.Updates;
 
 // Checks for the launcher, on made-up files in a temporary folder. The game is never started.
@@ -291,11 +292,17 @@ try
         Check(File.ReadAllText(state) == said, "the choice is checked again before the start");
         var rows = adapter.CheckOptions(profile, controller.Snapshot.Values);
         Check(rows.Options["comfort.descriptions"].Contains("Trange Tale v2") && rows.Notes["definitive.all"].Contains("same things") && !rows.Options.ContainsKey("definitive.all"), "an unknown patch only warns");
+        Check(adapter.GameFor(profile, controller.Snapshot.Values) is null && adapter.BlockedReason(profile, controller.Snapshot.Values)!.Contains("Trange Tale v2"), "no achievements with a hack");
         running = true;
         Check(Fails(() => controller.Commit(GameAdapter.PlayId, On("original")), "a change while the game runs").Contains("Close the game"), "not while the game runs");
         running = false;
         controller.Commit(GameAdapter.PlayId, On("original"));
         Check(File.ReadAllText(state) == Before && !File.ReadAllText(settings).Contains("hacks") && NativeConfig.CardPath(folder, 1) == Path.Combine(folder, "saves", "card1.mcd"), "the original game has everything back: " + File.ReadAllText(state));
+        Check(adapter.GameFor(profile, controller.Snapshot.Values) is { GameId: 11269 } && adapter.BlockedReason(profile, controller.Snapshot.Values) is null, "achievements with the original game");
+        adapter.CredentialStore(profile).Save(new("Tester", "made-up"));
+        Check(File.ReadAllLines(Path.Combine(folder, "retroachievements.token")) is ["Tester", "made-up", ..], "the sign-in is left where the game reads it");
+        adapter.CredentialStore(profile).Clear();
+        Check(!File.Exists(Path.Combine(folder, "retroachievements.token")), "and taken away again");
         File.WriteAllText(settings, "settings_format = 2\n[memcard]\ndir = \"D:/my cards\"\n");
         controller = new(adapter);
         controller.Commit(GameAdapter.PlayId, On(id));

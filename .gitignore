@@ -85,3 +85,4 @@ psx_freeze_heartbeat.json
 /.cache/
 /stats.json*
 /speedrun/
+/retroachievements.token

@@ -17,6 +17,15 @@
           "Companion.Launcher.Core": "0.21.0"
         }
       },
+      "Companion.Launcher.RetroAchievements": {
+        "type": "Direct",
+        "requested": "[0.21.0, 0.21.0]",
+        "resolved": "0.21.0",
+        "contentHash": "Ljuf+CO0nUJTDNXXGifu6EYoO71DBjB795P8LZ768Va9GAGJ3EvQKcoGNB3s6Wl4NqcGarKEauEsApehR8n6bA==",
+        "dependencies": {
+          "Companion.Launcher.Core": "0.21.0"
+        }
+      },
       "Companion.Launcher.Updates": {
         "type": "Direct",
         "requested": "[0.21.0, 0.21.0]",
@@ -49,14 +58,6 @@
         "type": "Transitive",
         "resolved": "0.21.0",
         "contentHash": "SiOuZpbcdgaAoC/d3sal992oBDZlnucEPCreCa/utPtsXChG9AEoqHP2TiE2PkmSo+gapcpTUqaq3B362X4rVg==",
-        "dependencies": {
-          "Companion.Launcher.Core": "0.21.0"
-        }
-      },
-      "Companion.Launcher.RetroAchievements": {
-        "type": "Transitive",
-        "resolved": "0.21.0",
-        "contentHash": "Ljuf+CO0nUJTDNXXGifu6EYoO71DBjB795P8LZ768Va9GAGJ3EvQKcoGNB3s6Wl4NqcGarKEauEsApehR8n6bA==",
         "dependencies": {
           "Companion.Launcher.Core": "0.21.0"
         }

@@ -35,6 +35,7 @@ def licences(to):
         shutil.copy2(f, to / f.name)
     shutil.copy2(ENGINE / "LICENSE", to / "psxrecomp-LICENSE.txt")
     shutil.copy2(ROOT / "third_party/audio/LICENSE-dr_libs", to / "dr_libs-LICENSE.txt")
+    shutil.copy2(ROOT / "third_party/rcheevos/LICENSE", to / "rcheevos-LICENSE.txt")
     shutil.copy2(ENGINE / "THIRD_PARTY_ATTRIBUTION.md", to / "psxrecomp-THIRD_PARTY_ATTRIBUTION.md")
     for core in sorted((BUILD / "shared-cores").iterdir()):
         source = shared_core(core)

@@ -1,0 +1,25 @@
+using System.Text.Json;
+using Companion.Launcher.Core;
+using Companion.Launcher.RetroAchievements;
+
+/// <summary>The RetroAchievements page: signing in, and what is unlocked. The game reads the token this leaves beside it.</summary>
+public sealed partial class GameAdapter : IRetroAchievementsGame
+{
+    /// <summary>Breath of Fire III on RetroAchievements, and the disc as the site knows it (src/bof3_achievements.cpp has the same).</summary>
+    private const int SetId = 11269;
+    private const string SetHash = "2f598d7acd95c461ffe66b7faeceb7c7", TokenFile = "retroachievements.token";
+
+    public string RaClientName => "BreathOfFire3Companion";
+
+    public IRaCredentialStore CredentialStore(ProfileDescriptor profile)
+    {
+        var folder = CurrentFolder(profile);
+        return new TokenFileStore(Path.Combine(Usable(folder) ? folder : AppContext.BaseDirectory, TokenFile));
+    }
+
+    public RaGameReference? GameFor(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values) =>
+        Playing(values) is null ? new("Breath of Fire III", SetId, SetHash) : null;
+
+    public string? BlockedReason(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values) =>
+        Playing(values) is { } entry ? $"Achievements are only for the original English game. You are playing {entry.Name}." : null;
+}

@@ -21,5 +21,6 @@
     <PackageReference Include="Companion.Launcher.Windows" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.Input" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.Updates" Version="[0.21.0]" />
+    <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.21.0]" />
   </ItemGroup>
 </Project>

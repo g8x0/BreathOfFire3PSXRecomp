@@ -24,6 +24,7 @@
     <PackageReference Include="Companion.Launcher.Avalonia" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.Input" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.Updates" Version="[0.21.0]" />
+    <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.21.0]" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
   </ItemGroup>
 </Project>
