@@ -728,6 +728,9 @@ class Game:
             for c in r["cells"]:
                 for d in (((1, 0), (-1, 0)) if r["tall"] else ((0, 1), (0, -1))):
                     near.setdefault((c[0] - d[0], c[1] - d[1]), d)
+            g = self.ground()                # some rows are a cell longer than the stairs or the door itself
+            real = {k: d for k, d in near.items() if g.code(k[0] + d[0], k[1] + d[1]) & 0xF0 == 0xA0}
+            near = real or near
         cells = {c for r in rows for c in r["cells"]} if not world else set()
         reach = self.reach()
         spots = [c for c in near if c in reach and c not in cells]

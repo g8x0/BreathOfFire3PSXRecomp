@@ -1,4 +1,4 @@
-/* Comfort: faster text and battles, more or fewer random battles, more experience and money. All of it is off as
+/* Comfort: faster text and battles, more or fewer random battles, enemy HP, more experience and money. All of it is off as
  * shipped, and then every function here lets the game's own code run untouched. Names are from bof3-decomp. */
 #include "bof3_options.h"
 #include "func_override.h"
@@ -18,6 +18,11 @@ constexpr uint32_t kBattle = 0x801462E0;               /* g_Battle: the first by
 constexpr uint32_t kExpSplit = 0x801EECD0;             /* Battle_VictoryExpSplit: once, before anything is paid out */
 constexpr uint32_t kRewardExp = kBattle + 0x4C, kRewardZenny = kBattle + 0x50;
 
+constexpr uint32_t kEnemyPanel = 0x801D8690;           /* Battle_DrawEnemyPanel(x, y, slot), beside an enemy */
+constexpr uint32_t kEnemyRow = 0x801D8AE4;             /* Battle_DrawEnemyNamePanel(x, y, slot), at the bottom */
+constexpr uint32_t kSmallNumber = 0x801D94D4;          /* Battle_DrawSmallNumber(x, y, colours, number; 65535 is "?") */
+constexpr uint32_t kEnemies = 0x801EB630, kEnemySize = 0x118, kKnown = 0x7F, kHp = 0x94;
+
 /* The place of an option's value in its list, asked again only when something changed. */
 struct Choice {
     const char *id;
@@ -32,7 +37,7 @@ struct Choice {
     }
 };
 Choice s_battle_speed{"comfort.battle_speed"}, s_text{"comfort.text_speed"}, s_encounters{"comfort.encounters"},
-    s_exp{"comfort.exp"}, s_zenny{"comfort.zenny"};
+    s_enemy_hp{"comfort.enemy_hp"}, s_exp{"comfort.exp"}, s_zenny{"comfort.zenny"};
 
 /* Faster battles: the game takes more steps in the same time. Music and sound keep their speed. Choosing commands and
  * the screens after a battle, where one reads and presses, stay as they are. */
@@ -94,11 +99,39 @@ int exp_split(CPUState *) {
     return 0;
 }
 
+/* Enemy HP: the game draws a "?" in place of the bar until this kind has been beaten once. While a panel is drawn the
+ * enemy passes for known, or for unknown with its number in place of the "?". */
+int32_t s_number = -1;
+int enemy_panel(CPUState *cpu) {
+    const int show = s_enemy_hp.now();
+    const uint32_t slot = (cpu->gpr[6] & 0xFF) - 3;
+    if (!show || slot >= 8) return 0;
+    const uint32_t enemy = kEnemies + slot * kEnemySize;
+    const uint8_t known = psx_mod_read_byte(enemy + kKnown);
+    const uint16_t hp = psx_mod_read_half(enemy + kHp);
+    s_number = show == 2 && hp < 10000 ? hp : -1;      /* more than four figures do not fit: the bar then */
+    psx_mod_write_byte(enemy + kKnown, s_number < 0);
+    func_override_call_original(cpu);
+    psx_mod_write_byte(enemy + kKnown, known);
+    s_number = -1;
+    return 1;
+}
+int small_number(CPUState *cpu) {
+    if (s_number >= 0 && (cpu->gpr[7] & 0xFFFF) == 0xFFFF) {
+        cpu->gpr[7] = (uint32_t)s_number;
+        cpu->gpr[4] -= 9;                              /* four figures, in the middle where the "?" was */
+    }
+    return 0;
+}
+
 struct Register {
     Register() {
         func_override_add("bof3.comfort.battle", kVSync, vsync, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.text", kRunText, run_text, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.encounters", kCanStart, can_start, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.enemy.panel", kEnemyPanel, enemy_panel, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.enemy.row", kEnemyRow, enemy_panel, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.enemy.number", kSmallNumber, small_number, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.rewards", kExpSplit, exp_split, FO_CREDIT_SELF);
     }
 } s_register;
