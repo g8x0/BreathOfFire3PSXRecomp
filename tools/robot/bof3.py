@@ -606,6 +606,7 @@ class Game:
     def drive(self, tx, ty):
         """Run in a straight line to a cell. Returns True there, False when blocked, None when a scene starts."""
         blocked, limit = 0, self.frame + 1200
+        run = [] if self.leader() in (3, 6) and minigames.rocks(self) else ["CIRCLE"]    # those two kick rocks when they run
         if self.leader() == 2:               # Garr stands across two by two cells
             tx, ty = tx + 0.5, ty + 0.5
         while self.frame < limit:
@@ -624,7 +625,7 @@ class Game:
             else:
                 way, far = (0, (dy > 0) - (dy < 0)), abs(dy)
             if far > 1.6:
-                self.step(int((far - 1) * 9), "CIRCLE", *WAYS[way])
+                self.step(int((far - 1) * 9), *run, *WAYS[way])
             else:
                 self.step(4, *WAYS[way])
             if not self.state()["free"]:

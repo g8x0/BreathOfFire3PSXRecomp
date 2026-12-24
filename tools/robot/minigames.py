@@ -1,5 +1,6 @@
 """The games inside the game that cannot be passed by pressing CROSS. Each looks at the game's own counters and
 presses at the right moment. `play(game)` returns True when one was on."""
+import struct
 
 FLAGS = 0x801448D8 + 0x5B0
 ITEM_IDS, ITEM_COUNTS, ACTORS = 0x801C893C, 0x801C8950, 0x80143FC8
@@ -250,6 +251,12 @@ def garr(g):
         g.step(120)
 
 
+def peco(g):
+    """On the world map: Peco in front, Momo behind. Peco kicks the rocks of the plant, Momo works its machines."""
+    g.party(6, 5, 7)
+    return g.u8(0x80144F5A) == 6
+
+
 def line_up(g, stand):
     """Garr has to stand on the exact half cell to push something."""
     from bof3 import WAYS
@@ -389,6 +396,88 @@ def dress(g):
         g.tap("TRIANGLE", 4, 30)
         if g.state()["mode"] != "ability menu":
             return
+
+
+def rocks(g):
+    """Where the rocks that Peco and Teepo can kick lie: slot -> cell."""
+    out = {}
+    for i in range(32):
+        a = g.read(0x80143FC8 + i * 0x74, 0x40)
+        if a[0] and a[5] == 0x17:
+            out[i] = tuple(v >> 16 for v in struct.unpack_from("<ii", a, 0x34))
+    return out
+
+
+def kick(g, rock, way, away, frames=300):
+    """Run into a rock from so many cells away. The longer the run, the further it rolls: 2 cells 1, 3 cells 2, 4 cells 3."""
+    from bof3 import WAYS
+    x, y = rocks(g)[rock]
+    if not g.go((x - way[0] * away, y - way[1] * away)):
+        return False
+    for _ in range(frames // 3):
+        g.step(3, "CIRCLE", *WAYS[way])
+        if rocks(g).get(rock) != (x, y):
+            break
+    g.step(200)
+    return rocks(g).get(rock) != (x, y)
+
+
+def roll(g, rock, to):
+    """Kick a rock along its row or column to a cell, a few cells at a time."""
+    for _ in range(20):
+        at = rocks(g).get(rock)
+        if at is None or at == to:
+            return at == to
+        way = (to[0] > at[0]) - (to[0] < at[0]), (to[1] > at[1]) - (to[1] < at[1])
+        far = abs(to[0] - at[0]) + abs(to[1] - at[1])
+        if not any(kick(g, rock, way, away) for away in range(min(far, 3) + 1, 1, -1)):
+            return False
+    return False
+
+
+def corner(g, rock, way, side, cells):
+    """For a hard kick: run so many cells along `side`, turn without stopping, one more step and kick."""
+    from bof3 import WAYS
+    x, y = rocks(g)[rock]
+    at = x - way[0] * 2, y - way[1] * 2
+    if not g.go((at[0] - side[0] * cells, at[1] - side[1] * cells)):
+        return False
+    for go in (side, way):
+        for _ in range(300):
+            if go == side and abs(at[0] - g.spot()[0]) + abs(at[1] - g.spot()[1]) < 0.45:
+                break
+            if rocks(g).get(rock) != (x, y):
+                break
+            g.step(1, "CIRCLE", *WAYS[go])
+    g.step(200)
+    return rocks(g).get(rock) != (x, y)
+
+
+def levers(g, cell):
+    """Pull the levers of the belts that open the way to a cell."""
+    for _ in range(8):
+        c = lever(g, [cell])
+        if c is None:
+            break
+        way = LEVERS[g.u16(0x80143F00)][c]
+        use(g, (c[0] - way[0], c[1] - way[1]), way)
+        g.step(60)
+    return cell in g.reach()
+
+
+def glass_house(g):
+    """The plant: a rock into the right-hand glass house and one into the left-hand one, over the edge of the platforms."""
+    done = lambda flag: g.u8(FLAGS + 9 * 8 + flag // 8) >> flag % 8 & 1
+    for flag, col, lay, way, side, cells, near in ((38, (33, 60), ((25, 60), (25, 47)), (-1, 0), (0, -1), 6, (30, 60)),
+                                                   (39, (8, 61), ((8, 55),), (0, -1), (1, 0), 6, (5, 61))):
+        if done(flag) or not levers(g, near):
+            continue
+        rock = next((i for i, at in rocks(g).items() if at == col or at in lay), None)
+        if rock is None or not all(roll(g, rock, cell) for cell in lay if rocks(g)[rock] != lay[-1]):
+            continue
+        corner(g, rock, way, side, cells)
+        g.play_on()
+    return done(38) and done(39)
 
 
 def play(g):
