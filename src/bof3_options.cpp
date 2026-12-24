@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -13,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "host_data_dir.h"
 #include "psx_sdl.h"
 #include "bof3_options.inc"
 
@@ -112,6 +114,35 @@ bool write_locked() {
     return std::rename(next.c_str(), path.c_str()) == 0;
 }
 
+/* Where the player's files are: the folder named with --data-dir or by the launcher that started the game, else beside the
+ * program (the toolkit's docs/DATA_FOLDER.md). The toolkit settles this at the start of main(); the first settings are
+ * written before that, so it is settled here with the same function, which main() then finds done. */
+std::string player_folder() {
+    namespace fs = std::filesystem;
+#if defined(PSX_SDL3)
+    const char *base = SDL_GetBasePath();
+    const std::string beside = base ? base : "";
+#else
+    char *base = SDL_GetBasePath();
+    const std::string beside = base ? base : "";
+    SDL_free(base);
+#endif
+    fs::path asked;
+#ifdef _WIN32
+    for (int i = 1; i + 1 < __argc; ++i)
+        if (__wargv ? !std::wcscmp(__wargv[i], L"--data-dir") : __argv && !std::strcmp(__argv[i], "--data-dir"))
+            asked = fs::u8path(beside) / (__wargv ? fs::path(__wargv[i + 1]) : fs::path(__argv[i + 1]));
+#else
+    std::ifstream line("/proc/self/cmdline", std::ios::binary);
+    for (std::string word; std::getline(line, word, '\0');)
+        if (word == "--data-dir" && std::getline(line, word, '\0')) asked = fs::u8path(beside) / word;
+#endif
+    if (!psx_host_data_dir_settle(asked)) return beside;
+    const fs::path data = psx_host_data_dir();
+    const auto text = (data / "").u8string();
+    return data.empty() ? beside : std::string(text.begin(), text.end());
+}
+
 /* The toolkit starts with a sharper picture than the PlayStation when nothing is saved. The rule here is that
  * the game starts as it was, so the first start writes our defaults. A file that is there is left alone. */
 struct FirstSettings {
@@ -165,17 +196,7 @@ const Hack &hack() {
 
 extern "C" {
 const char *bof3_folder(void) {
-    static const std::string folder = [] {
-#if defined(PSX_SDL3)
-        const char *base = SDL_GetBasePath();
-        return std::string(base ? base : "");
-#else
-        char *base = SDL_GetBasePath();
-        std::string s(base ? base : "");
-        SDL_free(base);
-        return s;
-#endif
-    }();
+    static const std::string folder = player_folder();
     return folder.c_str();
 }
 

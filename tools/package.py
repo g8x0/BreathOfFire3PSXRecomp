@@ -16,6 +16,8 @@ import subprocess
 import sys
 import zipfile
 
+import make_recomplauncher
+
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "release"
 ENGINE = ROOT / "psxrecomp"
@@ -93,7 +95,7 @@ def check(folder):
             bad.append(f"{rel}: has a login token in it")
         if b"dear imgui" in data.lower():        # the toolkit's own launcher; this project never ships it
             bad.append(f"{rel}: has recomp-ui in it")
-    for need in (*GAME, LAUNCHER + ".exe", "README.md", "LICENSE", "licenses/psxrecomp-LICENSE.txt"):
+    for need in (*GAME, LAUNCHER + ".exe", "recomplauncher.json", "README.md", "LICENSE", "licenses/psxrecomp-LICENSE.txt"):
         if not (folder / need).is_file():
             bad.append(f"{need}: missing")
     if bad:
@@ -120,6 +122,7 @@ def main():
     shutil.copytree(ROOT / "docs", stage / "docs")
     for f in ("README.md", "LICENSE"):
         shutil.copy2(ROOT / f, stage / f)
+    make_recomplauncher.main(stage / "recomplauncher.json")
     licences(stage / "licenses")
     check(stage)
     archive.unlink(missing_ok=True)

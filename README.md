@@ -29,6 +29,8 @@
 
 It plays like the original until you turn something on. Every option is in the Breath of Fire III Companion launcher and in the in-game menu.
 
+[RecompLauncher](https://recomplauncher.com) can start the game too: the download has the `recomplauncher.json` it reads. `--data-dir FOLDER` keeps saves, settings and packs in another folder than the program.
+
 ## Building (developers, Windows)
 
 You need Git, Python 3.11 or newer, and the toolkit's [Windows compiler package](https://github.com/RetroPortingToolKit/RetroPorting-Toolchains/releases) with its `bin` folder on PATH.
