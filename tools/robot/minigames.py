@@ -227,6 +227,25 @@ def needle(g):
         g.step(1 if dials else 6)
 
 
+def ring(g):
+    """The flower ring outside Rhapala leads to the fairies: step in and press."""
+    if g.go((45, 45)):
+        g.step(10)
+        g.tap("CROSS", 4, 30)
+        g.play_on(3000)
+
+
+def fairies_out(g):
+    """The way out of the fairy village is a flower ring too, on the grass right of the path."""
+    if g.u16(0x80143F00) != 175:
+        return
+    if (66, 22) not in g.reach():
+        g.leave(g.exits()[1])
+        g.step(30)
+    g.go((66, 22))
+    g.play_on(1500)
+
+
 # (area, scenario, step of the scene, parts of that step) -> who plays it
 GAMES = {(8, 1, 6): ((18, 19), chop), (77, 6, 13): (range(2, 256), needle)}
 

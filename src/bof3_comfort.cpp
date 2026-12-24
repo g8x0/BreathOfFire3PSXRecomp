@@ -29,6 +29,16 @@ constexpr uint32_t kPreviewAll = 0x80164EF8;           /* Char_PreviewEquipStats
 constexpr uint32_t kGlyphs = 0x80150098;               /* UI_TextDrawGlyphString(x, y, colours, text) */
 constexpr uint32_t kCharacters = 0x801448D8 + 0x90, kCharacterSize = 0xA4, kStats = 0x1C;
 
+constexpr uint32_t kAreaFlags = 0x80143F02;            /* g_GameRequestFlags: bit 0 on the world map */
+constexpr uint32_t kPartyCommand = 0x801D98BC;         /* Menu_ChoosePartyCommand: "Change" only answers on the world map */
+constexpr uint32_t kCommandRow = 0x801DDC74;           /* Menu_DrawCommandRow: and is grey elsewhere */
+
+constexpr uint32_t kMenuReturn = 0x801976EC, kMenuReturnEnd = 0x801979D4;  /* Game_MenuReturn: closes the menu */
+constexpr uint32_t kSetMode = 0x8014ECAC;              /* UI_ModeSet(3): fade in */
+constexpr uint32_t kPartyChanged = 0x80148661, kRequest = 0x80143BB0;
+constexpr uint32_t kBuildParty = 0x801C1400, kLoadPalettes = 0x801C1630, kSelectScript = 0x8014D6B8;
+constexpr uint32_t kMembers = 0x80145E90, kMemberSize = 0x140, kPartySize = 0x80146254, kSelf = 0x1F800044;
+
 /* The place of an option's value in its list, asked again only when something changed. */
 struct Choice {
     const char *id;
@@ -43,7 +53,7 @@ struct Choice {
     }
 };
 Choice s_battle_speed{"comfort.battle_speed"}, s_text{"comfort.text_speed"}, s_encounters{"comfort.encounters"},
-    s_enemy_hp{"comfort.enemy_hp"}, s_equip{"comfort.equipment"}, s_exp{"comfort.exp"}, s_zenny{"comfort.zenny"};
+    s_enemy_hp{"comfort.enemy_hp"}, s_equip{"comfort.equipment"}, s_party{"comfort.party"}, s_exp{"comfort.exp"}, s_zenny{"comfort.zenny"};
 
 /* Faster battles: the game takes more steps in the same time. Music and sound keep their speed. Choosing commands and
  * the screens after a battle, where one reads and presses, stay as they are. */
@@ -163,6 +173,43 @@ int glyphs(CPUState *cpu) {
     return 0;
 }
 
+/* Party change anywhere: the menu itself can do it everywhere, and the game loads the new members when the menu closes.
+ * It only asks first whether this is the world map. Members the story holds on to stay put as always. */
+int party_command(CPUState *cpu) {
+    if (!s_party.now() || psx_mod_read_byte(kGameMode) != 3) return 0;
+    const uint8_t flags = psx_mod_read_byte(kAreaFlags);
+    psx_mod_write_byte(kAreaFlags, flags | 1);
+    func_override_call_original(cpu);
+    psx_mod_write_byte(kAreaFlags, flags);
+    return 1;
+}
+
+/* On the map only the leader is seen, so the menu does not dress the others again. Elsewhere it takes what the game does
+ * when a swap is made at an inn: build the party, then give every member their sprite, colours and stance. */
+bool s_changed = false;
+int menu_return(CPUState *) {
+    s_changed = s_party.now() && psx_mod_read_byte(kPartyChanged) && !(psx_mod_read_byte(kAreaFlags) & 1);
+    return 0;
+}
+int set_mode(CPUState *cpu) {
+    const uint32_t from = cpu->gpr[31];
+    if (!s_changed || (cpu->gpr[4] & 0xFF) != 3 || from < kMenuReturn || from >= kMenuReturnEnd) return 0;
+    s_changed = false;
+    const auto call = [cpu](uint32_t function, uint32_t a0) { psx_mod_call_guest(cpu, function, kSetMode, a0, 0, 0, 0); };
+    const uint8_t request = psx_mod_read_byte(kRequest);
+    const uint32_t self = psx_mod_read_word(kSelf);
+    psx_mod_write_byte(kRequest, 6);                   /* as in a shop: everybody stays where they stand */
+    call(kBuildParty, 0);
+    psx_mod_write_byte(kRequest, request);
+    for (uint32_t i = 0; i < psx_mod_read_byte(kPartySize) && i < 3; ++i) {
+        psx_mod_write_word(kSelf, kMembers + i * kMemberSize);
+        call(kSelectScript, psx_mod_read_byte(kMembers + i * kMemberSize + 8));
+    }
+    call(kLoadPalettes, 0);
+    psx_mod_write_word(kSelf, self);
+    return 0;
+}
+
 struct Register {
     Register() {
         func_override_add("bof3.comfort.battle", kVSync, vsync, FO_CREDIT_SELF);
@@ -174,6 +221,10 @@ struct Register {
         func_override_add("bof3.comfort.equip.one", kPreviewOne, preview_one, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.equip.all", kPreviewAll, preview_all, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.equip.text", kGlyphs, glyphs, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.party.change", kPartyCommand, party_command, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.party.button", kCommandRow, party_command, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.party.menu", kMenuReturn, menu_return, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.party.dress", kSetMode, set_mode, FO_CREDIT_SELF);
         func_override_add("bof3.comfort.rewards", kExpSplit, exp_split, FO_CREDIT_SELF);
     }
 } s_register;
