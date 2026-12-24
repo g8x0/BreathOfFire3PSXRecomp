@@ -33,7 +33,7 @@ def main():
     a = p.parse_args()
     disc = a.disc.resolve(strict=True)
     os.environ["CMAKE_BUILD_PARALLEL_LEVEL"] = str(a.jobs)
-    os.environ["PSXRECOMP_AOT_WORKERS"] = "1"
+    os.environ["PSXRECOMP_AOT_WORKERS"] = str(min(a.jobs, 4))
     cli = ENGINE / "psxrecomp_cli.py"
     common = ("--project-root", ROOT, "--config", ROOT / "game.toml", "--disc", disc)
     if a.step != "build":

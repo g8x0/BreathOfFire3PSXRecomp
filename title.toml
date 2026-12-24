@@ -6,5 +6,7 @@ preloaded_mods = "NONE"
 
 [build]
 netplay = false
+# Link the disc-loaded code listed in aot/overlays.json into the program.
+static_overlays = true
 # The toolkit's MIT OpenBIOS only. No Sony BIOS is needed to build or play.
 bios_stems = ["OpenBIOS"]
