@@ -1,5 +1,5 @@
-/* Things about the game itself that a player may want put right: so far the Desert of Death.
- * Names and numbers are from bof3-decomp (area189_13.c). */
+/* Things about the game itself that a player may want put right: the Desert of Death and three slips in the game's code.
+ * Names and numbers are from bof3-decomp (area189_13.c, area_encounter_check.c, menu_camp_screen.c, battle_round_end.c). */
 #include "bof3_options.h"
 #include "func_override.h"
 #include "mod_plugins.h"
@@ -63,9 +63,80 @@ void say(CPUState *cpu, int x, int y, const std::string &text) {
     cpu->gpr[29] = stack;
 }
 
+/* The steps to the next battle are doubled for the Holy Mantle, but only the lowest eight bits are kept: in the quietest
+ * places, which start at 120, some rolls come out as 2 to 46 steps in place of 258 to 302. The Bell Collar halves them. */
+constexpr uint32_t kRollSteps = 0x801B3CCC;            /* Area_EncounterRollThreshold(only shorten) */
+constexpr uint32_t kFindZone = 0x801B3C3C, kCountOrder = 0x801BDB7C, kCountEquipped = 0x801C38F4;
+constexpr uint32_t kSteps = 0x80145FB8, kStepTable = 0x801CD1B8, kMemberSize = 0x140, kCharacter = 0x13C;
+enum { ACCESSORIES = 3, BELL_COLLAR = 20, HOLY_MANTLE = 21 };
+
+bool worn(CPUState *cpu, uint32_t item) {
+    const int count = (int)(psx_mod_call_guest(cpu, kCountOrder, kRollSteps, 0, 0, 0, 0) & 0xFF);
+    for (int i = 0; i < count && i < 3; ++i)
+        if (psx_mod_call_guest(cpu, kCountEquipped, kRollSteps, psx_mod_read_byte(kLeader + (uint32_t)i * kMemberSize + kCharacter),
+                               ACCESSORIES, item, 0) & 0xFF)
+            return true;
+    return false;
+}
+
+int roll_steps(CPUState *cpu) {
+    if (bof3_option_index("fixes.holy_mantle") != 1) return 0;
+    if ((cpu->gpr[4] & 0xFF) && psx_mod_read_half(kSteps)) return 0;               /* nothing is rolled this time */
+    func_override_call_original(cpu);
+    int steps = psx_mod_read_half(kSteps);
+    if (!steps || !worn(cpu, HOLY_MANTLE)) return 1;
+    const uint32_t zone = psx_mod_call_guest(cpu, kFindZone, kRollSteps, psx_mod_read_half(kLeader + 0x36),
+                                             psx_mod_read_half(kLeader + 0x3A), 0, 0);
+    const int least = psx_mod_read_byte(kStepTable + psx_mod_read_byte(zone + 4) * 2u);
+    const bool halved = worn(cpu, BELL_COLLAR);
+    if (steps < (halved ? least : least * 2)) psx_mod_write_half(kSteps, (uint16_t)(steps + (halved ? 128 : 256)));
+    return 1;
+}
+
+/* The two abilities that heal everyone ask who is drawn on the map. On the world map that is only Ryu, in the first
+ * place, so the real leader is left out. The party's own list has them all. */
+constexpr uint32_t kHealParty[] = {0x801E7A60, 0x801E7B48};      /* Menu_Ability_RestoreHPByInt40Party, ...120Party */
+constexpr uint32_t kHealFirst[] = {0x27BDFFD0, 0x27BDFFD8}, kHealSecond[] = {0xAFB30024, 0xAFB3001C};
+constexpr uint32_t kRestore = 0x80165280, kOrder = 0x80144F5A, kSlots = 0x80181B10, kCharacters = 0x801448D8 + 0x90;
+constexpr uint32_t kCharacterSize = 0xA4, kIntelligence = 0x26;
+
+int heal_party(CPUState *cpu, int which, int percent) {
+    const uint32_t at = kHealParty[which];
+    /* Other parts of the game are loaded to the same place at other times. */
+    if (bof3_option_index("fixes.group_heal") != 1 || (cpu->gpr[6] & 0xFF) || psx_mod_read_half(kGameMode) != 3 ||
+        psx_mod_read_word(at) != kHealFirst[which] || psx_mod_read_word(at + 4) != kHealSecond[which])
+        return 0;
+    const uint32_t wise = kCharacters + (cpu->gpr[4] & 0xFF) * kCharacterSize + kIntelligence;
+    const uint32_t amount = (uint32_t)(psx_mod_read_half(wise) + 100) * (uint32_t)percent / 100;
+    bool any = false;
+    for (uint32_t i = 0; i < 3; ++i) {
+        const uint32_t who = psx_mod_read_byte(kOrder + i);
+        if (who > 11) break;
+        any |= (psx_mod_call_guest(cpu, kRestore, at, psx_mod_read_byte(kSlots + who), amount, 0, 0) & 0xFF) != 0;
+    }
+    cpu->gpr[2] = any ? 1 : 4;
+    return 1;
+}
+int heal_40(CPUState *cpu) { return heal_party(cpu, 0, 40); }
+int heal_120(CPUState *cpu) { return heal_party(cpu, 1, 120); }
+
+/* After every round the game takes back the extra turns, but only looks at the first two members. */
+constexpr uint32_t kRound = 0x801463D0, kThirdFlags = kLeader + 2 * kMemberSize + 0x128, kExtraTurn = 0x8000;
+
+void extra_turn() {
+    static int last = 0;
+    const int round = psx_mod_read_half(kGameMode) == 5 ? psx_mod_read_half(kRound) : 0;
+    if (round > last && bof3_option_index("fixes.extra_turn") == 1)
+        psx_mod_write_word(kThirdFlags, psx_mod_read_word(kThirdFlags) & ~kExtraTurn);
+    last = round;
+}
+
 }  // namespace
 
-void bof3_fixes_step() { desert_note(); }
+void bof3_fixes_step() {
+    desert_note();
+    extra_turn();
+}
 
 /* Every picture of the map, before the game draws it. */
 void bof3_fixes_field(CPUState *cpu) {
@@ -83,6 +154,11 @@ void bof3_fixes_field(CPUState *cpu) {
 
 namespace {
 struct Register {
-    Register() { func_override_add("bof3.fixes.desert.walk", kEnterArea, enter_area, FO_CREDIT_SELF); }
+    Register() {
+        func_override_add("bof3.fixes.desert.walk", kEnterArea, enter_area, FO_CREDIT_SELF);
+        func_override_add("bof3.fixes.holy_mantle", kRollSteps, roll_steps, FO_CREDIT_SELF);
+        func_override_add("bof3.fixes.group_heal.40", kHealParty[0], heal_40, FO_CREDIT_SELF);
+        func_override_add("bof3.fixes.group_heal.120", kHealParty[1], heal_120, FO_CREDIT_SELF);
+    }
 } s_register;
 }  // namespace

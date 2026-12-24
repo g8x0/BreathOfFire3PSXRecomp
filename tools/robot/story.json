@@ -242,7 +242,7 @@
   {"areas": [82], "flag": "10.5", "note": "Keep going, the scene runs by itself."},
   {"areas": [82], "flag": "10.6", "note": "Keep going, the long look back runs by itself."},
   {"areas": [82], "flag": "10.7", "at": [[69, 35], [69, 36]], "note": "Walk back out over the ledge."},
-  {"areas": [195], "flag": "10.8", "at": [[56, 24]], "way": [82, 88, 87, 195], "note": "Go to the shrine on the mountain and look at the stone tablet; if nothing happens go in through the door."},
+  {"areas": [98], "flag": "10.8", "way": [82, 88, 195, 98], "note": "Go to the shrine on the mountain and look at the stone tablet; if nothing happens go in through the door."},
   {"areas": [58], "flag": "10.9", "at": [[28, 48], [29, 48], [30, 48], [31, 48], [32, 48], [28, 49], [29, 49], [30, 49], [31, 49], [32, 49]], "way": [195, 87, 88, 58], "note": "Go to the harbour village."},
   {"areas": [128], "flag": "10.10", "at": [[32, 42], [33, 42], [34, 42], [35, 42], [36, 42], [32, 43], [33, 43], [34, 43], [35, 43], [36, 43]], "way": [58, 88, 128], "note": "Go to the shipyard."},
   {"areas": [128], "flag": "10.11", "at": [[31, 55], [32, 55]], "talk": [0], "leader": 5, "note": "Talk to Beyd with Momo in front."},
