@@ -1100,12 +1100,14 @@ def plates(g):
     """The sliding plates below the dish: six rides around the room, the last one to the middle and its switch."""
     from bof3 import WAYS
     # each ride: the way there, which must not touch a plate, and the direction
-    rides = ((((11, 176),), (0, 1)), (((9, 191), (9, 189), (10, 189)), (1, 0)),
+    rides = ((((9, 191), (9, 175), (11, 175), (11, 176)), (0, 1)), (((9, 191), (9, 189), (10, 189)), (1, 0)),
              (((26, 189), (26, 192), (24, 192), (24, 191)), (0, -1)),
              (((24, 175), (26, 175), (26, 177), (25, 177)), (-1, 0)),
              (((9, 177), (9, 175), (11, 175), (11, 176)), (0, 1)),
              (((9, 192), (9, 187), (9, 183), (10, 183)), (1, 0)),
              (((17, 183),), (-1, 0)))        # and back
+    if g.u8(0x801F5C18 + 3) == 0x2F:         # the first plate stands at the other end: back with it
+        rides = ((((26, 177), (25, 177)), (-1, 0)),) + rides
     for path, way in rides:
         for at in path:
             g.go(at)

@@ -1,0 +1,4 @@
+# Linux programs: a Windows line end in these stops them from starting.
+*.sh text eol=lf
+packaging/linux/AppRun text eol=lf
+*.desktop text eol=lf

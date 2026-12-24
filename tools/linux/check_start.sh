@@ -30,18 +30,14 @@ for f in BreathOfFire3PSXRecomp libSDL3.so.0; do
   missing="$(ldd "$folder/$f" | grep 'not found')"; [ -z "$missing" ] && ok "$f finds its libraries" || bad "$f: $missing"
 done
 
-# The free BIOS alone, without a disc: the recompiled code, the renderer and the files in the player's folder.
-boot() {   # name, program, more arguments
-  local name="$1"; shift
-  LIBGL_ALWAYS_SOFTWARE=1 "$@" --bios-only --hidden-window --data-dir "$work/$name" > "$work/$name.log" 2>&1 & local pid=$!
-  sleep 25
-  if kill -0 $pid 2>/dev/null; then ok "the game runs without a disc ($name)"; else wait $pid; bad "the game stops: exit $? ($name)"; tail -40 "$work/$name.log" | sed 's/^/      /'; fi
-  grep -i 'opengl\|renderer' "$work/$name.log" | head -3 | sed 's/^/      /'
-  kill $pid 2>/dev/null; wait $pid 2>/dev/null
+# The game itself without a disc says so, stops, and has kept the player's files in the folder asked for.
+nodisc() {   # name, program
+  local name="$1"; LIBGL_ALWAYS_SOFTWARE=1 timeout 60 "$2" --hidden-window --no-launcher --data-dir "$work/$name" > "$work/$name.log" 2>&1; local code=$?
+  [ $code = 1 ] && grep -q 'no disc image selected' "$work/$name.log" && ok "without a disc the game says so ($name)" || { bad "without a disc: exit $code ($name)"; tail -30 "$work/$name.log" | sed 's/^/      /'; }
   [ -f "$work/$name/settings.toml" ] && ok "settings are in the folder asked for ($name)" || bad "no settings.toml in the folder asked for ($name)"
 }
-boot opengl "$folder/BreathOfFire3PSXRecomp"
-boot appimage "$root/AppRun"
+nodisc folder "$folder/BreathOfFire3PSXRecomp"
+nodisc unpacked "$root/AppRun"
 
 # SDL as the game has it: a window with OpenGL, sound and controllers.
 if command -v python3 >/dev/null; then

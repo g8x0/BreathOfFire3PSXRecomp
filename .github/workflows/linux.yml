@@ -50,8 +50,13 @@ jobs:
         run: |
           Xvfb :9 -screen 0 1600x900x24 >/dev/null 2>&1 &
           sleep 2; DISPLAY=:9 bash check_start.sh files "${VERSION#v}" pictures
+      - name: The pictures as text, for when the storage for artifacts is full
+        if: always() && strategy.job-index == 0
+        run: |
+          for f in pictures/*.png; do convert "$f" -resize 1100x -quality 60 small.jpg; echo "JPG $(basename "$f")"; base64 -w 200 small.jpg; echo "END"; done
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: pictures-${{ strategy.job-index }}
           path: pictures/
