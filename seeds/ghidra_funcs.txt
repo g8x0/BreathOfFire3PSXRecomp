@@ -527,3 +527,5 @@
 0x801D0C04
 0x801DCD40
 0x801F2C04
+# Reached only from system code the game patches while running (libcard), so no scan finds it.
+0x8017E128
