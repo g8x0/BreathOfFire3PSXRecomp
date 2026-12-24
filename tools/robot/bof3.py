@@ -92,7 +92,7 @@ class Ground:
             elif kind == 0x10:
                 ok = code == 0x11 and floor
             elif kind == 0xA0:               # places on the world map can be stood on
-                ok = self.world and here & 0xF0 in (0xA0, 0xC0) and low
+                ok = self.world and (here & 0xF0 in (0xA0, 0xC0) or n in self.bare) and low
             elif kind in (0x30, 0x40, 0xD0, 0xF0):       # 0xD0: moss on a roof, the party slides off it
                 ok = kind == 0xD0 and n in self.belts
             elif kind == 0x50:
@@ -557,6 +557,9 @@ class Game:
         g.lift = struct.unpack(f"<{w * h}b", self.read(0x80104000 + heights, w * h))
         g.shut, g.wide = self.shut(), self.leader() == 2
         g.belts = minigames.belts(self)
+        doors = [c for e in self.exits() for c in e["cells"]] if g.world else ()
+        g.bare = {(i % w, i // w) for i, code in enumerate(g.codes) if g.world and code & 0xF0 == 0xA0 and
+                  all(abs(i % w - x) + abs(i // w - y) > 2 for x, y in doors)}      # marked as a place, but there is none
         for p in self.people():          # with the half cells they cover
             if p["slot"] < 30 and not p["flags"] & 0x40:
                 for dx in (0, 0.99) if p["x"] % 1 else (0,):

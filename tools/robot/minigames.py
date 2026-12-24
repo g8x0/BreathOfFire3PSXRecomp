@@ -534,3 +534,50 @@ def door_four(g):
                 return False
             g.step(60)
     return g.go((10, 2), (10, 3)) is not False and g.play_on(30000)
+
+
+def ruins_stairs(g):
+    """Down the stairs of Angel Tower in one straight line: anyone but Garr who turns on them is called back."""
+    from bof3 import WAYS
+    if not g.lead(2) or g.go((35, 58), (36, 58)) is False:
+        return False
+    for _ in range(60):
+        if g.spot()[1] >= 67:
+            return True
+        if g.state()["free"]:
+            g.step(8, *WAYS[(0, 1)])
+        else:
+            g.play_on(6000)
+    return False
+
+
+def rafts(g):
+    """The coast cave. The way through is only there at low tide, and the tide turns after every fifth fight in the
+    side cave: fight there until the water is low, then through the drained bed and out on the far side."""
+    from bof3 import AREA
+    high = lambda: g.u8(FLAGS + 160 + 9) >> 7 & 1                # event flag 79
+    if g.u16(AREA) == 105 and not g.leave(g.exits()[0]):
+        return False
+    g.peace = True
+    for _ in range(20):
+        area, doors = g.u16(AREA), g.exits()
+        reach = g.reach()
+        near = [i for i, e in enumerate(doors) if any(abs(c[0] - x) + abs(c[1] - y) <= 1 for c in e["cells"] for x, y in reach)]
+        if area == 105:
+            return True
+        if area == 107 and 0 in near:
+            g.peace = False
+            for i in range(300):
+                if not high() or g.u16(AREA) != 107:
+                    break
+                g.go((52, 34) if i % 2 else (55, 36))
+                g.play_on(6000)
+            g.peace, want = True, 2
+        elif area == 107:
+            want = 4
+        else:
+            want = next((i for i in (2, 5, 3, 10, 9, 8) if i in near), 7)
+        if not g.leave(doors[want]):
+            g.play_on(6000)
+        g.step(60)
+    return g.u16(AREA) == 105
