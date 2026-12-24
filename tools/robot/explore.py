@@ -16,7 +16,7 @@ from bof3 import SAVE, WAYS, Stuck
 WAYS_FILE = Path(__file__).with_name("ways.json")
 
 
-FIELDS = 20, 63, 64, 72, 73, 110, 124        # the open fields where one meets monsters of the world map
+FIELDS = 20, 63, 64, 72, 73, 110, 124, 125        # the open fields where one meets monsters of the world map
 
 
 class Explorer:

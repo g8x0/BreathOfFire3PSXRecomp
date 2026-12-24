@@ -1295,3 +1295,65 @@ def dash(g, *corners):
             if not g.state()["free"]:
                 return False
     return True
+
+
+def into_desert(g):
+    """Off the edge of the camp, and yes to its question."""
+    g.answers = [0]
+    g.go((3, 28))
+    for _ in range(20):
+        if g.u16(0x80143F00) != 193 or not g.state()["free"]:
+            break
+        g.step(16, "CIRCLE", "LEFT", "UP")
+    g.play_on(3000)
+    return g.u16(0x80143F00) == 189
+
+
+def desert(g):
+    """The Desert of Death by the directions of the camp's guide: north until the Evening Star stands due west, east
+    until it is gone from the sky, then north to the end. Where the star stands is worked out as the game draws it."""
+    lead = 0x80145E90
+    signed = lambda v: v - 0x10000 if v & 0x8000 else v
+    legs = [(2, lambda x, y: signed(y) <= 0x1480),       # directly to the west: no shift to either side
+            (6, lambda x, y: (x - 0xF00) // 25 + 8 + (0x1400 - y) ** 2 // 98304 >= 0x5A),      # below the horizon
+            (2, lambda x, y: False)]
+    leg, begun = 0, g.frame
+    x, y = g.u16(lead + 0x36), g.u16(lead + 0x3A)
+    if y <= 0x1480:                                      # on the way already
+        leg = 2 if legs[1][1](x, y) else 1
+    while g.frame < begun + 200000:
+        area = g.u16(0x80143F00)
+        if area == 125:                                  # monsters: fight, then off the field again
+            if g.state()["free"]:
+                g.step(60, "CIRCLE", "LEFT", "UP")
+            elif g.u16(0x80143B90) == 1:
+                g.step(20)                               # loading
+            elif g.state()["mode"] == "battle":
+                g.fight()
+            else:
+                g.tap("CROSS", 3, 7)
+            continue
+        if area != 189:
+            break
+        if g.u16(0x80143B90) != 2 or g.u8(0x80143BB0):   # a message: night falls, the water is gone
+            g.tap("CROSS", 3, 20)
+            continue
+        now = g.u16(lead + 0x36), g.u16(lead + 0x3A)
+        if legs[leg][1](*now):
+            print(f"desert: leg {leg + 1} ends at {now[0]:x},{now[1]:x}")
+            leg += 1
+        turn = legs[leg][0] - g.u8(lead + 8) & 15
+        if turn:
+            before = g.u8(lead + 8)
+            for _ in range(20):
+                g.step(2, "RIGHT" if turn < 8 else "LEFT")
+                if g.u8(lead + 8) != before:
+                    break
+            g.step(20)
+            continue
+        near = leg < 2 and legs[leg][1](now[0] + 15 * (leg == 1), now[1] - 15 * (leg == 0))
+        g.step(40 if near or leg == 2 and now[1] < 0x1130 else 240, "UP")
+        if g.cheat:
+            g.heal()
+            g.w8(0x80144F57, 0xF0)                       # the water: without it the party's top health shrinks
+    return g.play_on(30000)
