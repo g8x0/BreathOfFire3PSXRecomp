@@ -532,6 +532,9 @@ def play(g):
     if s["mode"] == "ability menu" and s["scenario"] == 6 and s["area"] in (94, 92):
         dress(g)
         return True
+    if s["mode"] == "shisu":
+        cook(g)
+        return True
     if s["mode"] == "message":
         return False
     if (s["area"], s["scenario"]) == (75, 10) and g.u8(ROPE) == 2:
@@ -662,3 +665,188 @@ def parts(g):
         if not can or not pull(luck.choice(can)):
             return False
     return False
+
+
+def afloat(g):
+    """At the wheel of the ship: UP sails ahead, LEFT and RIGHT turn by an eighth, DOWN goes astern."""
+    s = g.state()
+    return s["mode"] == "field" and s["area"] in (104, 121) and s["leader"] == 12 and s["request"] == 0 \
+        and not s["walk"] & 0x1041 and not s["flags"] & 0x100
+
+
+HEADING = ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0))
+
+
+def sail(g, goals, limit=6000):
+    """Sail to the nearest of these cells. True there; False when there is no way; None when something else starts."""
+    from collections import deque
+    ground, end, shut = g.ground(), g.frame + limit, set()
+    goals = {tuple(c) for c in goals}
+
+    def wet(x, y):
+        return 0 <= x < ground.w and 0 <= y < ground.h and (x, y) not in shut \
+            and ((x, y) in goals or ground.code(x, y) >> 4 in (0, 0xA, 0xC))
+
+    while g.frame < end:
+        if not afloat(g):
+            return None
+        x, y = g.spot()
+        if x % 1 or y % 1:                   # on the way to the next cell
+            g.step(1)
+            continue
+        x, y = int(x), int(y)
+        if (x, y) in goals:
+            return True
+        start = x, y, g.u8(0x80145E98)
+        came, queue, at = {start: None}, deque([start]), None
+        while queue:
+            at = queue.popleft()
+            if at[:2] in goals:
+                break
+            for key, turn in (("UP", 0), ("LEFT", -1), ("RIGHT", 1), ("DOWN", 0)):
+                way = (at[2] + turn) % 8
+                dx, dy = HEADING[way]
+                sign = -1 if key == "DOWN" else 1
+                to = at[0] + sign * dx, at[1] + sign * dy, way
+                if to not in came and wet(to[0], to[1]) and (not dx or not dy or wet(to[0], at[1]) and wet(at[0], to[1])):
+                    came[to] = at, key
+                    queue.append(to)
+        else:
+            return False
+        while came[at] and came[at][0] != start:
+            at = came[at][0]
+        g.step(6, came[at][1])
+        if g.spot() == (x, y):
+            g.step(10, came[at][1])
+            if afloat(g) and g.spot() == (x, y):
+                shut.add(at[:2])
+    return False
+
+
+POND = 0x80143FC8          # the lure, the gauges and the banners of a fishing spot, 0x74 bytes each
+FISH = 0x80146888          # what swims there, 0x98 bytes each
+
+
+def fishing(g, item, limit=60000):
+    """Fish until this fish is in the bag, then leave. Reads what the player sees: the power gauge, and on the reel
+    gauge the fish's arrow against the window."""
+    from bof3 import SAVE
+    end, wait = g.frame + limit, 0
+    has = lambda: item in g.read(SAVE + 0x774, 0x80)
+    while g.frame < end and g.state()["mode"] == "fishing" and g.u8(0x80145E92) != 9:
+        scene, sub = g.u8(0x80145E92), g.u8(0x80145E93)
+        if scene == 1:                                   # on the shore
+            if sub in (4, 5):                            # "stop fishing?": the second answer
+                g.tap("DOWN" if g.u8(0x80145E96) else "CROSS", 2, 6)
+            else:
+                g.tap("TRIANGLE" if has() else "CROSS", 2, 12)
+        elif scene == 2:                                 # a long throw
+            if sub == 1 and g.u32(POND + 2 * 0x74 + 0xC) in range(0xE0, 0x101):
+                g.tap("CROSS", 2, 2)
+            g.step(1)
+        elif scene == 3:                                 # wind a little, let it sink a little
+            wait += 1
+            g.step(10, *(["CROSS"] if wait % 3 == 0 else []))
+        elif scene == 4 and sub == 2:
+            hooked = FISH + 0x98 * g.u8(0x801E3208)
+            at = (g.u8(hooked + 0x0A) + 128) % 256 - 128
+            middle = (g.u16(POND + 5 * 0x74 + 0x30) + 32768) % 65536 - 32768
+            pulls = 0 < g.u32(hooked + 0x10) < 0x80000000
+            edge = 12 + 4 * g.u8(g.u32(0x801E320C) + 3)  # half of the window
+            if middle - at < 3 and middle < 47 - edge:
+                g.step(1, "RIGHT")                       # bring the window over the fish, a little past it
+            elif middle < at and pulls:
+                g.step(1)                                # out of reach and pulling: winding would snap the line
+            elif middle < at:
+                g.step(2, "CROSS")                       # it rests: pull it back in quick jerks
+                g.step(2)
+            else:
+                g.step(1, "CROSS")                       # wind in while the fish is left of the middle
+        else:
+            g.tap("CROSS", 2, 10)
+    return has()
+
+
+def peco(g):
+    """Peco knocks the seeds from the tree, Ryu cuts the horseradish, Garr turns the well."""
+    return g.party(7, 2, 6) or True
+
+
+def mackerel(g):
+    """The pond south of the gorge. The robot never went shopping for tackle, so it is given the rod and the lures."""
+    from bof3 import SAVE
+    g.item(43, 9, 3)
+    g.w8(SAVE + 0x74E, 43)
+    g.w8(SAVE + 0x74F, 9)
+    g.w8(SAVE + 0x750, 47)
+    for _ in range(3):
+        if not g.go((55, 44)):
+            continue
+        g.step(30)
+        g.tap("CROSS", 3, 20)
+        if g.until(lambda: g.state()["mode"] == "fishing", 3000):
+            return fishing(g, 77)
+    return False
+
+
+def swing(g, item, spots, tries, leader):
+    """Use the leader's own action on a tree or a plant until it gives something."""
+    from bof3 import SAVE
+    if g.leader() != leader and not g.lead(leader):
+        return False
+    for n in range(tries):
+        reach = g.reach()
+        near = [(c, w) for x, y in spots for w in ((0, 1), (0, -1), (1, 0), (-1, 0))
+                if (c := (x - w[0], y - w[1])) in reach]
+        if not near:
+            return False
+        use(g, *near[n % len(near)], "TRIANGLE")
+        g.step(60)
+        if not g.state()["free"]:
+            g.play_on(6000)
+        if item in g.read(SAVE + 0x774, 0x80):
+            return True
+    return False
+
+
+def seeds(g):
+    return swing(g, 35, [(37, 11)], 80, 6)
+
+
+def horseradish(g):
+    return swing(g, 86, [(20, 50), (20, 52), (22, 54)], 12, 7)
+
+
+def well(g):
+    """The well: TRIANGLE lets the bucket down, eight turns fill it, CROSS brings it up in the same rhythm."""
+    lower, lift, presses, down = 0x801F4DFC, 0x801F4E00, 0x801F4E04, 0x801F4E08
+    if not g.until(lambda: g.u8(lift), 600):
+        g.tap("CROSS", 2, 10)
+        return
+    while g.u8(lower):
+        g.tap("TRIANGLE", 2, 10)
+    g.step(20)
+    for n in range(20):
+        if g.u16(down) and not g.u16(presses):
+            break
+        g.tap(("LEFT", "RIGHT")[n % 2], 2, 30)
+    while g.u16(presses) < g.u16(down) and g.u8(lift):
+        g.tap("CROSS", 2, 8)
+    g.until(lambda: not g.u8(lift), 300)
+    g.step(60)
+
+
+GAMES[68, 11, 5] = range(7, 14), well
+
+
+def cook(g):
+    """The special meal for the mayor: 1 mackerel and 9 seeds in the mix, then taste."""
+    g.step(60)
+    for button in ["DOWN", "CROSS", "DOWN"] + ["CROSS"] * 9 + ["UP", "UP", "CROSS"]:
+        g.tap(button, 2, 6)
+    for _ in range(12):                      # the kneading takes a while
+        g.step(200)
+        g.tap("RIGHT", 2, 6)
+        g.tap("CROSS", 2, 60)
+        if g.state()["mode"] != "shisu":
+            break

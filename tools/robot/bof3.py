@@ -446,6 +446,8 @@ class Game:
                 self.step(4)
                 continue
             calm = 0
+            if minigames.afloat(self):       # at the wheel: that is control too
+                return True
             if minigames.play(self):
                 continue
             if s["mode"] == "battle":
@@ -892,7 +894,11 @@ class Game:
             way = around.get(here) or (((dx > 0) - (dx < 0), 0) if abs(dx) >= abs(dy) else (0, (dy > 0) - (dy < 0)))
             done.add((here, way))
             done |= {(c, d) for c, d in around.items() if abs(c[0] - x) + abs(c[1] - y) < 0.6}
-            self.step(4, *WAYS[way])
+            for _ in range(8):               # right up to them
+                was = self.spot()
+                self.step(4, *WAYS[way])
+                if self.spot() == was or not self.state()["free"]:
+                    break
             self.step(4)
             self.tap("CROSS", 3, 20)
             if not self.state()["free"]:

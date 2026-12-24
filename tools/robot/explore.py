@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 import minigames
-from bof3 import WAYS, Stuck
+from bof3 import SAVE, WAYS, Stuck
 
 WAYS_FILE = Path(__file__).with_name("ways.json")
 
@@ -56,7 +56,9 @@ class Explorer:
             n = 1280 + int(f[1:]) if f[0] == "e" else int(f.split(".")[0]) * 64 + int(f.split(".")[1])
             return bool(self.last[n // 8] >> n % 8 & 1)
         if i not in self.passed:
-            if "memory" in step:
+            if "item" in step:
+                done = step["item"] in self.g.read(SAVE + 0x774, 0x80)
+            elif "memory" in step:
                 address, mask, *value = step["memory"]
                 done = self.g.u8(int(address, 16)) & mask == (value or [mask])[0]
             else:
@@ -72,7 +74,8 @@ class Explorer:
         last = -1
         while True:                          # flags far ahead can be set early: only believe the next ten
             near = [i for i in range(last + 1, min(last + 11, len(self.guide)))
-                    if (i == last + 1 or self.guide[i].get("flag", "")[:3] != "20.")      # row 20 holds switches, not the story
+                    if (i == last + 1 or self.guide[i].get("flag", "")[:3] != "20."       # row 20 holds switches, not the story
+                                       and not self.guide[i].get("early"))
                     and self.reached(i, self.guide[i])]
             if not near:
                 break
@@ -83,6 +86,7 @@ class Explorer:
         if step is not self.now:
             self.now = step
             if step:
+                self.fresh = True            # worth a state of its own
                 self.log(f"next: {step.get('flag', '-')} in {step['areas']} {step.get('note', '')}")
         return step
 
@@ -203,9 +207,31 @@ class Explorer:
             out.append((250 + abs(c[0] - x) + abs(c[1] - y), (area, "cell", c[0] // 8, c[1] // 8), c))
         return sorted(out, key=lambda o: o[0])
 
+    def sail(self):
+        """One leg of the voyage: to the step's own spot, or to the shore that leads on."""
+        g, step, area = self.g, self.goal(), self.g.u16(0x80143F00)
+        goals, way = step.get("areas", ()), step.get("way", [])
+        cells = [tuple(c) for c in step.get("at", ())] if area in goals else []
+        if not cells:
+            left = {} if area in goals else self.far([way[way.index(area) + 1]] if area in way[:-1] else goals)
+            exits = g.exits()
+            best = min((left.get(e["to"], 99) for e in exits), default=99)
+            cells = [c for e in exits if left.get(e["to"], 99) == best for c in e["cells"]]
+            ground = g.ground()              # the landing is just past the edge
+            cells = [n for x, y in cells for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1), (x, y))
+                     if ground.code(*n) >> 4 == 0xA] or cells
+        done = minigames.sail(g, cells)
+        if done:                             # nothing started by itself: land here
+            g.tap("CROSS", 3, 30)
+        if not minigames.afloat(g):
+            g.play_on(30000)
+        return self.news(f"sail to {cells[:1]}"), (area, "sail", str(done))
+
     def turn(self):
         g = self.g
         g.peace = self.random.random() > 0.1     # now and then a random fight, not at every step
+        if minigames.afloat(g):
+            return self.sail()
         if not g.state()["free"]:
             if not g.play_on(30000):
                 g.shot("stuck")
