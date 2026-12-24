@@ -4,6 +4,7 @@
  * send it the tiles and sprites out there. What is left is here: when the wide view is on (only while a map is being
  * drawn, so menus and movies keep their shape), how many columns of tiles the game goes through, and the people it
  * would leave out. Without a wide picture nothing here does anything. Names are from bof3-decomp. */
+#include <algorithm>
 #include <cstring>
 
 #include "bof3_memory.h"
@@ -13,6 +14,8 @@
 #include "cpu_state.h"
 
 extern "C" uint8_t *memory_get_ram_ptr(void);
+
+#include "bof3_smooth.h"
 
 namespace {
 
@@ -87,6 +90,7 @@ constexpr uint32_t kWorldMap = 0x80143F02;        /* g_GameArea.request_flags, b
 constexpr uint32_t kArea = 0x80143F00;            /* g_GameArea.area_id */
 constexpr uint16_t kBridge = 60, kDesert = 189;   /* two places that draw their own sky */
 constexpr uint32_t kCameraAngle = 0x801492D8;
+constexpr uint32_t kFloor = 0x8012D880;           /* g_AreaCellPrims: there it takes them from the start, one after the other */
 constexpr uint32_t kDesertScan = 0x801F6108, kDesertBlocks = 0x801F6138; /* g_AreaDesertMapScanRows, ...BlockGrid */
 constexpr uint32_t kDrawLayer = 0x80155B40;       /* Area_CellDrawLayer */
 constexpr int kColumns = 28, kRows = 56, kRowLists = 55;
@@ -117,6 +121,16 @@ struct Camera {
         *sx = (int32_t)((v[0] * n + ox) >> 16);
         *sy = (int32_t)((v[1] * n + oy) >> 16);
         return true;
+    }
+    /* the same with the chip's own limits: a point behind the camera ends up at an edge, and the game goes by that */
+    void chip(int32_t x, int32_t y, int32_t z, int32_t *sx, int32_t *sy) const {
+        int64_t v[3];
+        for (int r = 0; r < 3; r++)
+            v[r] = (((int64_t)t[r] << 12) + (int64_t)m[3 * r] * x + (int64_t)m[3 * r + 1] * y + (int64_t)m[3 * r + 2] * z) >> 12;
+        const int64_t depth = std::clamp<int64_t>(v[2], 0, 0xFFFF);
+        const int64_t n = far < depth * 2 ? std::min<int64_t>((((int64_t)far * 0x20000 / depth) + 1) / 2, 0x1FFFF) : 0x1FFFF;
+        *sx = (int32_t)std::clamp<int64_t>((std::clamp<int64_t>(v[0], -0x8000, 0x7FFF) * n + ox) >> 16, -0x400, 0x3FF);
+        *sy = (int32_t)std::clamp<int64_t>((std::clamp<int64_t>(v[1], -0x8000, 0x7FFF) * n + oy) >> 16, -0x400, 0x3FF);
     }
 };
 
@@ -178,6 +192,7 @@ void put_texture(uint32_t at, uint32_t part) {
 
 struct Drawer {
     uint32_t next, end, buffer;
+    uint32_t place = 0, side = 0;                      /* for smooth motion: the tile, and which piece of it */
     /* adds a packet to the end of a list of a row, the way the game does */
     uint32_t add(uint32_t part, int row, uint32_t list, const int32_t (&xy)[4][2]) {
         if (next + kPacket > end) return 0;
@@ -190,6 +205,7 @@ struct Drawer {
         psx_mod_write_word(at, 9u << 24);
         psx_mod_write_word(before, (psx_mod_read_word(before) & 0xFF000000u) | (at & 0xFFFFFF));
         psx_mod_write_word(last, at);
+        bof3_smooth_packet(buffer, at, side++ << 16 | place);
         return at;
     }
 };
@@ -206,6 +222,7 @@ void draw_beyond(const CPUState *cpu, int32_t wide, const uint8_t *held) {      
         if (!held[i] && (cell[2] | (cell[3] & 0x0F))) drawn[cell[1]][cell[0]] = 1;
     }
     Drawer out{arena(buffer), arena(buffer + 1), buffer};
+    bof3_smooth_forget(buffer);
     for (int y = 1; y < map.height - 1; y++) {
         for (int x = 1; x < map.width - 1; x++) {
             if (drawn[y][x]) continue;
@@ -221,6 +238,8 @@ void draw_beyond(const CPUState *cpu, int32_t wide, const uint8_t *held) {      
                 !camera.see(px, py + 0x80, -h[2] * 16, &top[2][0], &top[2][1]) ||
                 !camera.see(px + 0x80, py + 0x80, -h[3] * 16, &top[3][0], &top[3][1])) continue;
             uint32_t entry = map.tiles + 4 * tile, part = word(entry);
+            out.place = (uint32_t)(y << 8 | x);
+            out.side = 0;
             int row = x - map.ox + y - map.oy;
             row = row < 0 ? 0 : row >= kRowLists ? kRowLists - 1 : row;
             const bool under = part >> 30 & 1, raised = part >> 14 & 1;
@@ -318,20 +337,23 @@ void draw_desert(const CPUState *cpu, int32_t wide) {
     std::memset(drawn, 0, sizeof drawn);
     /* what the game has drawn just now, by its own rules */
     const int mx = map.ox + columns / 2 * a + rows / 2 * b / 2, my = map.oy + columns / 2 * c + rows / 2 * d / 2;
+    const uint32_t buffer = psx_mod_read_byte(kBuffer) & 1;
+    bof3_smooth_forget(buffer);
     int left = 1024;
     for (int row = 0; row < rows && left; row++) {
         for (int column = 0; column < columns && left; column++) {
             const int x = map.ox + column * a + row * b / 2, y = map.oy + column * c + (row + 1) * d / 2;
             const int8_t h = (int8_t)*ram(map.cells + 4 * cell_at(x, y));
             int32_t sx, sy;
-            if (!camera.see((x << 7) - 0x4040, (y << 7) - 0x4040, -h * 16, &sx, &sy)) continue;
+            camera.chip((x << 7) - 0x4040, (y << 7) - 0x4040, -h * 16, &sx, &sy);
             if (sy >= 0x79 ? sx < -0xC7 || sx >= 0x2CF - 0xC7 : sx < -0x31 || sx >= 0x1A3 - 0x31) continue;
+            bof3_smooth_packet(buffer, kFloor + 80u * (uint32_t)(1024 - left) + 40u * buffer, (uint32_t)((y & 0xFF) << 8 | (x & 0xFF)));
             left--;
             const int gx = x - mx + kReach, gy = y - my + kReach;
             if (gx >= 0 && gx < kSpan && gy >= 0 && gy < kSpan) drawn[gy][gx] = 1;
         }
     }
-    const uint32_t buffer = psx_mod_read_byte(kBuffer) & 1;
+    if (wide <= 0) return;
     Drawer out{arena(buffer), arena(buffer + 1), buffer};
     for (int gy = 0; gy < kSpan; gy++) {
         for (int gx = 0; gx < kSpan; gx++) {
@@ -350,6 +372,8 @@ void draw_desert(const CPUState *cpu, int32_t wide) {
             if (!camera.see(px + 0x80, py, -h[1] * 16, &xy[1][0], &xy[1][1]) ||
                 !camera.see(px, py + 0x80, -h[2] * 16, &xy[2][0], &xy[2][1]) ||
                 !camera.see(px + 0x80, py + 0x80, -h[3] * 16, &xy[3][0], &xy[3][1])) continue;
+            out.place = (uint32_t)((y & 0xFF) << 8 | (x & 0xFF));
+            out.side = 0;
             const uint32_t look = word(map.tiles + 4u * (uint16_t)half(map.grid + 2 * cell));
             out.add((look & 0x0F0000FF) | 0x800000, kRows - 1 - row, 0, xy);
         }
@@ -359,12 +383,12 @@ void draw_desert(const CPUState *cpu, int32_t wide) {
 /* What stands on the tiles beyond the window: the game's own function draws it, given a row of those instead. */
 int draw_layer(CPUState *cpu) {
     const int32_t wide = psx_mod_widescreen_view_x_margin();
-    if (wide <= 0) return 0;
     const int layer = (int)cpu->gpr[4];
     if (psx_mod_read_half(kArea) == kDesert) {
-        if (layer == 0) draw_desert(cpu, wide);
+        if (layer == 0 && (wide > 0 || psx_mod_draw_interpolation_active())) draw_desert(cpu, wide);
         return 0;
     }
+    if (wide <= 0) return 0;
     const uint32_t ra = cpu->gpr[31], sp = cpu->gpr[29];
     func_override_call_original(cpu);
     if (layer < 0 || layer >= kRowLists) return 1;
@@ -438,6 +462,7 @@ void repeat_piece(uint32_t at, int32_t by) {
 /* Skies, fades, flashes and dark bars are plain rectangles as wide as the old screen, made in many places of the game.
  * All of them pass here: those are made as wide as the picture. */
 int draw_list(CPUState *cpu) {
+    bof3_smooth_list();
     const int32_t wide = psx_mod_widescreen_view_x_margin();
     if (wide <= 0 || !map_on_screen()) return 0;
     auto x = [](uint32_t at) { return (int32_t)(int16_t)psx_mod_read_half(at); };
