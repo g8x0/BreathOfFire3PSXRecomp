@@ -74,7 +74,7 @@ public sealed partial class GameAdapter
     {
         if (Playing(values) is not { } entry) return;
         answer.Note(PlayId, string.Join(' ', new[] { entry.Author.Length > 0 ? $"By {entry.Author}." : "", entry.Note, hackProblems.GetValueOrDefault(entry.Id, "") }.Where(part => part.Length > 0)));
-        foreach (var option in options.All.Where(option => option.Clash == "any")) answer.Disable(option.Id, $"Only for the original English game. You are playing {entry.Name}.");
+        foreach (var option in options.All.Where(option => option.Clash == "any" || (option.Clash == "translation" && entry.Kind != "hack"))) answer.Disable(option.Id, $"Only for the original English game. You are playing {entry.Name}.");
         var changes = options.All.Where(option => option.Clash == "hack").ToArray();
         if (entry.Kind == "hack") foreach (var option in changes) answer.Disable(option.Id, $"{entry.Name} brings its own changes.");
         else if (entry.Kind == "unknown" && changes.Length > 0) answer.Note(changes[0].Id, $"If {entry.Name} changes the same things, leave this page off.");

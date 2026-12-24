@@ -17,10 +17,12 @@ public sealed class GameOptions
         public bool IsSwitch => Row.Kind == OptionKind.Boolean;
         /// <summary>A number with a decimal point somewhere in its choices is always written with one.</summary>
         public bool Fraction { get; init; }
-        /// <summary>Stays at its default while playing "hack": a hack, "any": any hack or translation. Empty: never.</summary>
+        /// <summary>Stays at its default while playing "hack": a hack, "any": any hack or translation, "translation": a translation. Empty: never.</summary>
         public string Clash { get; init; } = "";
         /// <summary>The folder in the game folder whose subfolders are choices too. Empty: none.</summary>
         public string Folder { get; init; } = "";
+        /// <summary>Some choices are what this computer has. One that is gone means the default.</summary>
+        public bool Found { get; init; }
     }
 
     public IReadOnlyList<Entry> All { get; }
@@ -72,14 +74,16 @@ public sealed class GameOptions
             {
                 "bool" => new OptionDefinition(id, section, Text("label"), OptionKind.Boolean, OptionValue.From(start == "true"), help),
                 "choice" => new OptionDefinition(id, section, Text("label"), OptionKind.Choice, OptionValue.From(start), help,
-                    Choices: new LiveChoices(option.GetProperty("choices").EnumerateArray().Select(pair => new ChoiceItem(pair[0].GetString()!, pair[1].GetString()!)))),
+                    Choices: new LiveChoices(option.GetProperty("choices").EnumerateArray().Select(pair => new ChoiceItem(pair[0].GetString()!, pair[1].GetString()!))
+                        .Concat(option.TryGetProperty("list", out var list) && list.GetString() == "voices" ? Voices.Choices() : Array.Empty<ChoiceItem>()))),
                 var other => throw new InvalidDataException($"options.json: {id} has an unknown kind, {other}."),
             };
             var when = option.TryGetProperty("when", out var needs)
                 ? needs.EnumerateObject().ToDictionary(need => need.Name, need => (IReadOnlyList<string>)need.Value.EnumerateArray().Select(value => value.GetString()!).ToArray(), StringComparer.Ordinal)
                 : new();
             all.Add(new(row, store, number, start, when) { Fraction = number && row.Choices!.Any(choice => choice.Value.Contains('.')), Clash = option.TryGetProperty("clash", out var clash) ? clash.GetString()! : "",
-                Folder = option.TryGetProperty("folder", out var folder) ? folder.GetString()! : "" });
+                Folder = option.TryGetProperty("folder", out var folder) ? folder.GetString()! : "",
+                Found = option.TryGetProperty("list", out _) });
         }
         return new(all, intros);
     }
@@ -93,8 +97,8 @@ public sealed class GameOptions
     {
         if (entry.IsSwitch) return text is "true" or "false" ? OptionValue.From(text == "true") : null;
         var choices = (LiveChoices)entry.Row.Choices!;
-        // A pack that was deleted: the game's own.
-        if (entry.Folder.Length > 0) return OptionValue.From(choices.Any(choice => choice.Value == text) ? text : entry.Default);
+        // A pack that was deleted, a voice that was removed: the game's own.
+        if (entry.Folder.Length > 0 || entry.Found) return OptionValue.From(choices.Any(choice => choice.Value == text) ? text : entry.Default);
         if (!entry.Number) return OptionValue.From(choices.Any(choice => choice.Value == text) ? text : choices.Add(text));
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number)) return null;
         var same = choices.FirstOrDefault(choice => double.TryParse(choice.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var known) && known == number);

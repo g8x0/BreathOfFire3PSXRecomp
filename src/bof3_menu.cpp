@@ -18,6 +18,7 @@
 #include "bof3_masters.h"
 #include "bof3_music.h"
 #include "bof3_options.h"
+#include "bof3_voice.h"
 #include "psx_menu_host.h"
 #include "psx_sdl.h"
 #if defined(PSX_SDL3)
@@ -75,7 +76,7 @@ struct Menu {
     std::vector<unsigned> thumb;
     int thumb_slot = -1;
     /* GL */
-    GLuint program = 0, vao = 0, texture = 0, clock = 0;
+    GLuint program = 0, vao = 0, texture = 0, clock = 0, caption = 0;
     int tex_w = 0, tex_h = 0;
 } m;
 
@@ -738,13 +739,38 @@ void draw_clock(int fb_w, int fb_h) {
     blit(m.clock, px, cw, ch, scale, corner & 1 ? gap : fb_w - gap - cw * scale, corner & 2 ? gap : fb_h - gap - ch * scale, fresh);
 }
 
+/* Captions: the page on the screen once more, in large plain letters at the top of the picture. */
+void draw_caption(int fb_w, int fb_h) {
+    static unsigned was = 0;
+    static int w = 0, h = 0, columns_was = 0;
+    static std::vector<uint32_t> px;
+    const int scale = std::max(1, fb_h / 220), columns = std::min(48, fb_w / scale / 8 - 4);
+    const unsigned now = bof3_caption_number();
+    const bool fresh = now != was || columns != columns_was || !m.caption;
+    if (fresh) {
+        was = now; columns_was = columns;
+        const auto lines = bof3_caption_lines(columns);
+        w = h = 0;
+        if (!lines.empty()) {
+            if (!m.caption) glGenTextures(1, &m.caption);
+            for (const auto &l : lines) w = std::max(w, width(l) + 16);
+            h = (int)lines.size() * 12 + 12;
+            std::swap(px, m.px); std::swap(w, m.w); std::swap(h, m.h);
+            m.px.assign((size_t)m.w * m.h, rgba(0, 0, 0, 216));
+            for (size_t i = 0; i < lines.size(); ++i) write((m.w - width(lines[i])) / 2, 8 + 12 * (int)i, lines[i], rgba(255, 255, 255));
+            std::swap(px, m.px); std::swap(w, m.w); std::swap(h, m.h);
+        }
+    }
+    if (h) blit(m.caption, px, w, h, scale, (fb_w - w * scale) / 2, bof3_caption_low() ? 6 * scale : fb_h - 6 * scale - h * scale, fresh);
+}
+
 void on_draw(void *, int fb_w, int fb_h) {
 #if !defined(PSX_NO_DEBUG_TOOLS)
     test_keys();
 #endif
     if (fb_w <= 0 || fb_h <= 0) return;
     std::lock_guard<std::mutex> lock(m.mutex);
-    if (!m.open) { draw_clock(fb_w, fb_h); return; }
+    if (!m.open) { draw_clock(fb_w, fb_h); draw_caption(fb_w, fb_h); return; }
     if (m.held != NONE && SDL_GetTicks() >= m.repeat_at) { act(m.held); m.repeat_at = SDL_GetTicks() + 90; }
     static int last_w = 0, last_h = 0;
     const bool redraw = m.dirty || fb_w != last_w || fb_h != last_h;
@@ -767,8 +793,10 @@ void on_detach(void *) {
     if (m.vao) p_glDeleteVertexArrays(1, &m.vao);
     if (m.texture) glDeleteTextures(1, &m.texture);
     if (m.clock) glDeleteTextures(1, &m.clock);
-    m.program = m.vao = m.texture = m.clock = 0;
+    if (m.caption) glDeleteTextures(1, &m.caption);
+    m.program = m.vao = m.texture = m.clock = m.caption = 0;
     bof3_lifetime_close();
+    bof3_voice_close();
     m.host = nullptr; m.open = false;
 }
 int is_open(void *) { return m.open ? 1 : 0; }

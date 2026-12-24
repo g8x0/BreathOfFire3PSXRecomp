@@ -13,8 +13,9 @@ typedef struct Bof3Option {
     const char *const *values, *const *labels;
     int count;
     const char *when, *when_values; /* only of use while option `when` has one of these values ("a|b") */
-    int clash;                      /* stays at its default while playing: 1 a hack, 2 any hack or translation */
+    int clash;                      /* stays at its default while playing: 1 a hack, 2 any hack or translation, 3 a translation */
     const char *folder;             /* the folders in this one, beside the program, are choices too */
+    const char *list;               /* "voices": the voices of this computer are choices too */
 } Bof3Option;
 
 int bof3_option_count(void);

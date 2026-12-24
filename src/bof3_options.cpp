@@ -1,5 +1,6 @@
 /* The option table, bof3.ini, and the first settings.toml. */
 #include "bof3_options.h"
+#include "bof3_voice.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -63,10 +64,19 @@ void find_packs(Bof3Option &o) {
     ++used;
 }
 
+void find_voices(Bof3Option &o) {
+    static const auto found = bof3_voices();
+    static std::vector<const char *> values(o.values, o.values + o.count), labels(o.labels, o.labels + o.count);
+    for (const auto &[name, label] : found) { values.push_back(name.c_str()); labels.push_back(label.c_str()); }
+    o.values = values.data();
+    o.labels = labels.data();
+    o.count = (int)values.size();
+}
+
 void read_locked() {
     if (g_read) return;
     g_read = true;
-    for (auto &o : kOptions) if (o.folder) find_packs(o);
+    for (auto &o : kOptions) { if (o.folder) find_packs(o); if (o.list) find_voices(o); }
     std::ifstream in(ini_path());
     std::string line, section;
     while (std::getline(in, line)) {
@@ -177,7 +187,7 @@ const Bof3Option *bof3_option_find(const char *id) {
     return nullptr;
 }
 const char *bof3_hack_name(void) { return hack().name.c_str(); }
-int bof3_hack_blocks(const Bof3Option *o) { return o->clash == 1 ? hack().kind == 2 : o->clash == 2 && hack().kind != 0; }
+int bof3_hack_blocks(const Bof3Option *o) { return o->clash == 1 ? hack().kind == 2 : o->clash == 2 ? hack().kind != 0 : o->clash == 3 && hack().kind == 1; }
 int bof3_page_count(void) { return (int)(sizeof kPages / sizeof *kPages); }
 const char *bof3_page_label(int page) { return kPages[page][0]; }
 const char *bof3_page_about(int page) { return kPages[page][1]; }

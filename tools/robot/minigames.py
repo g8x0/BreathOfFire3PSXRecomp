@@ -850,7 +850,7 @@ def fishing(g, item, limit=60000):
     return has()
 
 
-def peco(g):
+def peco_picks(g):
     """Peco knocks the seeds from the tree, Ryu cuts the horseradish, Garr turns the well."""
     return g.party(7, 2, 6) or True
 
