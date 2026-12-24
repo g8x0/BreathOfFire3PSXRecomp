@@ -91,6 +91,37 @@ struct FirstSettings {
         for (const auto &[name, body] : sections) out << "[" << name << "]\n" << body << "\n";
     }
 } g_first_settings;
+
+/* What the launcher put over the disc: the package named hack.* that is on. Read once, like the toolkit does. */
+struct Hack {
+    std::string name;
+    int kind = 0;                       /* 0 none, 1 translation or unknown, 2 hack */
+};
+const Hack &hack() {
+    static const Hack found = [] {
+        const std::string mods = std::string(bof3_folder()) + "mods/";
+        const auto quoted = [](const std::string &line) {
+            const auto a = line.find('"'), b = line.rfind('"');
+            return a == std::string::npos || a == b ? std::string() : line.substr(a + 1, b - a - 1);
+        };
+        Hack h;
+        std::string line, id, on;
+        for (std::ifstream in(mods + "state.toml"); std::getline(in, line);) {
+            line = trimmed(line);
+            if (line.rfind("[[", 0) == 0) id.clear();
+            else if (line.rfind("package_id", 0) == 0) id = quoted(line);
+            else if (line.rfind("enabled", 0) == 0 && line.find("true") != std::string::npos && id.rfind("hack.", 0) == 0) on = id;
+        }
+        if (on.empty() || on.find('/') != std::string::npos) return h;
+        std::ifstream in(mods + "installed/" + on + "/1.0.0/manifest.toml");
+        while (std::getline(in, line) && line.rfind("[[", 0) != 0) {
+            if (line.rfind("name", 0) == 0) h.name = quoted(line);
+            if (line.rfind("description", 0) == 0) h.kind = quoted(line) == "hack" ? 2 : 1;
+        }
+        return h;
+    }();
+    return found;
+}
 }  // namespace
 
 extern "C" {
@@ -116,6 +147,8 @@ const Bof3Option *bof3_option_find(const char *id) {
         if (!std::strcmp(o.id, id)) return &o;
     return nullptr;
 }
+const char *bof3_hack_name(void) { return hack().name.c_str(); }
+int bof3_hack_blocks(const Bof3Option *o) { return o->clash == 1 ? hack().kind == 2 : o->clash == 2 && hack().kind != 0; }
 int bof3_page_count(void) { return (int)(sizeof kPages / sizeof *kPages); }
 const char *bof3_page_label(int page) { return kPages[page][0]; }
 const char *bof3_page_about(int page) { return kPages[page][1]; }
@@ -131,7 +164,7 @@ const char *bof3_option_get(const char *id) {
 
 int bof3_option_index(const char *id) {
     const Bof3Option *o = bof3_option_find(id);
-    return o ? index_of(*o, bof3_option_get(id)) : 0;
+    return o ? index_of(*o, bof3_hack_blocks(o) ? o->def : bof3_option_get(id)) : 0;
 }
 
 int bof3_option_set(const char *id, const char *value) {

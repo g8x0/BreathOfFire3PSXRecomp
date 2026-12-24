@@ -17,6 +17,8 @@ public sealed class GameOptions
         public bool IsSwitch => Row.Kind == OptionKind.Boolean;
         /// <summary>A number with a decimal point somewhere in its choices is always written with one.</summary>
         public bool Fraction { get; init; }
+        /// <summary>Stays at its default while playing "hack": a hack, "any": any hack or translation. Empty: never.</summary>
+        public string Clash { get; init; } = "";
     }
 
     public IReadOnlyList<Entry> All { get; }
@@ -74,7 +76,7 @@ public sealed class GameOptions
             var when = option.TryGetProperty("when", out var needs)
                 ? needs.EnumerateObject().ToDictionary(need => need.Name, need => (IReadOnlyList<string>)need.Value.EnumerateArray().Select(value => value.GetString()!).ToArray(), StringComparer.Ordinal)
                 : new();
-            all.Add(new(row, store, number, start, when) { Fraction = number && row.Choices!.Any(choice => choice.Value.Contains('.')) });
+            all.Add(new(row, store, number, start, when) { Fraction = number && row.Choices!.Any(choice => choice.Value.Contains('.')), Clash = option.TryGetProperty("clash", out var clash) ? clash.GetString()! : "" });
         }
         return new(all, intros);
     }
@@ -109,14 +111,15 @@ public sealed class GameOptions
     }
 
     /// <summary>A list of choices that can grow by a value found in the player's file, so it is shown and kept.</summary>
-    private sealed class LiveChoices(IEnumerable<ChoiceItem> items) : IReadOnlyList<ChoiceItem>
+    internal sealed class LiveChoices(IEnumerable<ChoiceItem> items) : IReadOnlyList<ChoiceItem>
     {
         private volatile ChoiceItem[] items = items.ToArray();
-        public string Add(string value)
+        public string Add(string value, string? label = null)
         {
-            lock (this) if (!items.Any(item => item.Value == value)) items = items.Append(new(value, value + " (set in the file)")).ToArray();
+            lock (this) if (!items.Any(item => item.Value == value)) items = items.Append(new(value, label ?? value + " (set in the file)")).ToArray();
             return value;
         }
+        public void Remove(string value) { lock (this) items = items.Where(item => item.Value != value).ToArray(); }
         public ChoiceItem this[int index] => items[index];
         public int Count => items.Length;
         public IEnumerator<ChoiceItem> GetEnumerator() => ((IEnumerable<ChoiceItem>)items).GetEnumerator();

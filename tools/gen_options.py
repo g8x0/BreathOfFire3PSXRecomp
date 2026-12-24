@@ -24,10 +24,11 @@ def main(source, output):
         out.append("static const char *const values_%d[] = {%s};" % (n, ", ".join(text(c[0]) for c in choices)))
         out.append("static const char *const labels_%d[] = {%s};" % (n, ", ".join(text(c[1]) for c in choices)))
         when, needs = next(iter(o["when"].items())) if o.get("when") else (None, [])
-        rows.append("    {%s, %s, %s, %d, %d, %d, %s, values_%d, labels_%d, %d, %s, %s}," % (
+        clash = ("", "hack", "any").index(o.get("clash", ""))
+        rows.append("    {%s, %s, %s, %d, %d, %d, %s, values_%d, labels_%d, %d, %s, %s, %d}," % (
             text(o["id"]), text(o["label"]), text(o["help"]), pages.index(o["page"]), o["store"] == "game",
             o["kind"] == "bool" or o.get("number", False), text(o["default"]), n, n, len(choices),
-            text(when) if when else "0", text("|".join(needs)) if when else "0"))
+            text(when) if when else "0", text("|".join(needs)) if when else "0", clash))
     for o in data["options"]:
         for name, values in o.get("when", {}).items():
             assert name in seen, (o["id"], name)

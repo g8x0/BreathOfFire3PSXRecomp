@@ -13,6 +13,7 @@ typedef struct Bof3Option {
     const char *const *values, *const *labels;
     int count;
     const char *when, *when_values; /* only of use while option `when` has one of these values ("a|b") */
+    int clash;                      /* stays at its default while playing: 1 a hack, 2 any hack or translation */
 } Bof3Option;
 
 int bof3_option_count(void);
@@ -29,6 +30,10 @@ int bof3_option_set(const char *id, const char *value);  /* saved at once; 0 = n
  * asks every frame: `generation` changes whenever any value does. */
 int bof3_option_index(const char *id);
 extern volatile unsigned bof3_options_generation;
+
+/* The hack or translation the launcher switched on (mods/state.toml), or "" for the original game. */
+const char *bof3_hack_name(void);
+int bof3_hack_blocks(const Bof3Option *option);
 
 /* Called every step of the game: see bof3_descriptions.cpp. */
 void bof3_descriptions_step(void);

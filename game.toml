@@ -20,6 +20,7 @@ boot_exe = "SLUS_004.22"
 known_sizes = [442938048]
 known_md5 = ["9dd9a7c934b8b59d0ce76b0f25d18176"]
 known_sha1 = ["5745d9dde965ed0ec673ba071deb762355fa3e1a"]
+known_sha256 = ["94835d58c8b19c39b551039010ee9669861f1421958002b2f6927bb2d50f2f55"]
 known_crc32 = ["4d5b0d4b"]
 
 [recompiler]

@@ -1,4 +1,4 @@
-/* The numbers of the "Definitive Edition" page, by TheGreatBen (levels: RoSoDude's Faster Learning). See CREDITS.md. */
+/* The numbers of the "Definitive Edition" page, by TheGreatBen (levels: RoSoDude's Faster Learning). See README.md, Credits. */
 const LevelRow kLevels[] = {  /* who, level, experience, HP, AP, power, defence, agility, intelligence */
     /* Ryu */
     {0, 4, 25, 3, 3, 2, 2, 1, 3}, {0, 5, 38, 5, 2, 0, 2, 0, 0}, {0, 6, 52, 4, 4, 2, 1, 2, 1}, {0, 7, 78, 4, 4, 1, 3, 0, 3},

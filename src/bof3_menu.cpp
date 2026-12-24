@@ -101,6 +101,7 @@ int choice_of(const Bof3Option &o, const std::string &value) {
     return -1;
 }
 bool usable(const Bof3Option &o) {
+    if (bof3_hack_blocks(&o)) return false;
     if (!o.when) return true;
     const Bof3Option *other = bof3_option_find(o.when);
     const std::string all = std::string("|") + o.when_values + "|";
@@ -161,7 +162,7 @@ void build() {
             const Bof3Option *o = bof3_option(i);
             if (o->page != m.page - 1) continue;
             Row r; r.kind = Row::OPTION; r.option = o; r.label = o->label; r.help = o->help; r.live = usable(*o);
-            const std::string value = value_of(*o);
+            const std::string value = bof3_hack_blocks(o) ? o->def : value_of(*o);
             const int at = choice_of(*o, value);
             r.value = at >= 0 ? o->labels[at] : value;
             m.rows.push_back(r);
@@ -222,15 +223,31 @@ void paint(int fb_w, int fb_h) {
     fill(x, 0, 1, m.h, kStoneDark); fill(x + 1, 0, 1, m.h, kStone); fill(x + w - 2, 0, 1, m.h, kStone); fill(x + w - 1, 0, 1, m.h, kStoneDark);
     write(left, 8, "SETTINGS", kGold, 2);
     if (m.restart) write(right - width("Restart to apply"), 12, "Restart to apply", kDim);
+    else if (const std::string playing = std::string(bof3_hack_name()).substr(0, (size_t)(right - left - 144) / 8); !playing.empty()) write(right - width(playing), 12, playing, kDim);
     fill(x + 2, 30, w - 4, 1, kStoneDark);
     /* tabs */
     g_tabs.clear();
+    const int pages = page_count();
     int total = 0;
-    for (int p = 0; p < page_count(); ++p) total += width(page_label(p));
-    const int gap = std::max(4, (right - left - total) / std::max(1, page_count() - 1));
-    int tx = left;
+    for (int p = 0; p < pages; ++p) total += width(page_label(p));
+    int gap = (right - left - total) / std::max(1, pages - 1), first = 0, last = pages - 1;
+    if (gap < 8) {                                   /* too many for the panel: the ones around the chosen page */
+        gap = 10;
+        const int room = right - left - 24;
+        int used = width(page_label(m.page));
+        for (first = last = m.page;;) {
+            const int before = first > 0 ? gap + width(page_label(first - 1)) : 1 << 20, after = last < pages - 1 ? gap + width(page_label(last + 1)) : 1 << 20;
+            if (used + after <= room && (last - m.page <= m.page - first || used + before > room)) { used += after; ++last; }
+            else if (used + before <= room) { used += before; --first; }
+            else break;
+        }
+        if (first > 0) write(left, 37, "<", kDim);
+        if (last < pages - 1) write(right - 8, 37, ">", kDim);
+    }
+    int tx = left + (first > 0 ? 14 : 0);
     box.tabs_y = 36;
-    for (int p = 0; p < page_count(); ++p) {
+    for (int p = 0; p < pages; ++p) {
+        if (p < first || p > last) { g_tabs.push_back({-1000, 0}); continue; }
         const std::string name = page_label(p);
         write(tx, 37, name, p == m.page ? kGold : kText);
         if (p == m.page) fill(tx, 47, width(name), 1, kGold);
@@ -284,7 +301,8 @@ void paint(int fb_w, int fb_h) {
     } else if (!m.rows.empty()) {
         const Row &r = m.rows[m.row];
         std::string help = r.help;
-        if (r.option && !r.live) help = std::string("Needs \"") + bof3_option_find(r.option->when)->label + "\". " + help;
+        if (r.option && bof3_hack_blocks(r.option)) help = std::string("Not with ") + bof3_hack_name() + (r.option->clash == 1 ? ", which brings its own changes." : ": only for the original English game.");
+        else if (r.option && !r.live) help = std::string("Needs \"") + bof3_option_find(r.option->when)->label + "\". " + help;
         int ty = y;
         for (const auto &line : wrap(help, (right - left) / 8)) { if (ty + 8 < m.h - kFoot - 10) write(left, ty, line, kText); ty += 11; }
         if (!m.note.empty()) write(left, m.h - kFoot - 11, m.note, kGold);

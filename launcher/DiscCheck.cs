@@ -17,6 +17,8 @@ public sealed class DiscCheck
     public const string Wanted = "Breath of Fire III (USA)";
 
     public string Serial { get; }
+    /// <summary>The SHA-256 of the data track, which the packages made for hacks name.</summary>
+    public string Sha256 { get; }
     private readonly string[] sizes, sha1s;
     private readonly FileHashCache cache;
 
@@ -27,6 +29,7 @@ public sealed class DiscCheck
         Serial = Regex.Match(gameToml, @"^id\s*=\s*""([^""]+)""", RegexOptions.Multiline).Groups[1].Value;
         string[] List(string key) => Regex.Matches(Regex.Match(gameToml, $@"^{key}\s*=\s*\[([^\]]*)\]", RegexOptions.Multiline).Groups[1].Value, "[0-9A-Fa-f]+").Select(match => match.Value.ToLowerInvariant()).ToArray();
         (sizes, sha1s) = (List("known_sizes"), List("known_sha1"));
+        Sha256 = List("known_sha256").FirstOrDefault() ?? "";
         if (Serial.Length == 0 || sizes.Length == 0 || sha1s.Length == 0) throw new InvalidDataException("game.toml does not say which disc the game needs.");
     }
 

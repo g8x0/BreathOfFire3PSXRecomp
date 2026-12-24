@@ -2,20 +2,26 @@
 
 **Breath of Fire III** (PlayStation, USA, SLUS-00422, version 1.0) as a native game, built on [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp) from your own disc.
 
-**Status: early.** It builds and runs on Windows. Every one of the game's 200 areas loads, saving and loading work, and an automatic player is working its way through the story. Nobody has played it from start to finish yet, and there is nothing to download.
+**Status: early.** It builds and runs on Windows. Every one of the game's 200 areas loads, saving and loading work, and an automatic player has reached the ending, with shortcuts: weak enemies, few random battles and some restarts from saved points. No person has played it from start to finish yet, and there is nothing to download.
 
 > **Bring your own disc.** No game data, BIOS, music, hack or translation is in this repository or will be in any release.
 
+## Works now
+
+- Widescreen up to 32:9 with real picture at the sides, 3D up to 16 times sharper, and smooth motion at 60 pictures a second
+- Rewind, fast-forward and save states
+- The changes of Definitive Edition, each with its own switch
+- Whole hacks and fan translations from your own files: add the patch in the launcher (`.xdelta`, `.ppf`, a `.zip` or `.7z`, or a disc you patched). Each has its own saves, and your disc is not changed
+- Correct directions for the Desert of Death, a compass and a short way
+- Clearer descriptions, treasure hints, help with the minigames, studying with masters from the menu
+
 ## Planned
 
-- Widescreen, sharper 3D and smooth motion
-- Correct directions for the Desert of Death, with an optional compass and skip
-- Definitive Edition changes as separate switches
-- Faster text and battles, encounter and experience options, minigame help
-- Music packs, hacks and translations from your own files
+- Music packs and a jukebox
+- More comfort options, picture packs
 - Randomizer, then Archipelago
 
-It will play like the original until you turn something on. Every option will be in the Breath of Fire III Companion launcher and in the in-game menu.
+It plays like the original until you turn something on. Every option is in the Breath of Fire III Companion launcher and in the in-game menu.
 
 ## Building (developers, Windows)
 
