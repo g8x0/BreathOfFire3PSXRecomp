@@ -24,13 +24,13 @@ enum { FIELD = 2, SHISU_MENU = 10 };
 enum { UP = 0x1000, RIGHT = 0x2000, DOWN = 0x4000, LEFT = 0x8000, TRIANGLE = 0x10, CROSS = 0x40 };
 enum Game { NONE, WOOD, NEEDLE, ROPE, ENGINE, WELL, MEAL, GAMES };
 
-const char *const kHow[GAMES] = {
+const char *const kHow[GAMES] = {        /* the box holds three short lines */
     nullptr,
-    "Chopping wood: press TRIANGLE while the log is in the air.\nSixteen logs in thirty seconds.",
-    "The needle: press CROSS when it stands in the middle\nand the light is at its nearest.",
-    "Rope pull: tap CROSS quickly while the foreman pulls. Stop as soon as he rests.\nStay level with your partner.",
-    "The engine: put in A 2, C 3, D 2, F 1 and H 2, then press TRIANGLE.",
-    "The well: count your presses. TRIANGLE at an even pace until the splash, then left and right in turn until it is full,\nthen CROSS exactly as many times as TRIANGLE.",
+    "Wood: press TRIANGLE while the log is in the air. Sixteen logs in thirty seconds.",
+    "Needle: press CROSS when it stands in the middle and the light is nearest.",
+    "Rope: tap CROSS while the foreman pulls. Stop the moment he rests. Stay level with your partner.",
+    "Engine: put in A 2, C 3, D 2, F 1 and H 2, then press TRIANGLE.",
+    "Well: count your TRIANGLE presses to the splash. Tap left and right, then CROSS exactly as often as TRIANGLE.",
     "Shisu: one mackerel and nine shaly seeds. Knead once, then End.",
 };
 
