@@ -14,6 +14,7 @@ typedef struct Bof3Option {
     int count;
     const char *when, *when_values; /* only of use while option `when` has one of these values ("a|b") */
     int clash;                      /* stays at its default while playing: 1 a hack, 2 any hack or translation */
+    const char *folder;             /* the folders in this one, beside the program, are choices too */
 } Bof3Option;
 
 int bof3_option_count(void);
@@ -39,6 +40,7 @@ int bof3_hack_blocks(const Bof3Option *option);
 void bof3_descriptions_step(void);
 void bof3_screen_step(void);
 void bof3_mouse_wheel(int steps);
+void bof3_pictures_step(void);
 void bof3_fixes_step(void);
 void bof3_notices_step(void);
 void bof3_definitive_step(void);

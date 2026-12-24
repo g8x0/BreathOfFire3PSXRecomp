@@ -7,6 +7,7 @@
     { "id": "comfort", "label": "Comfort", "about": "Less waiting and fewer interruptions. As shipped, the game plays as it did on the PlayStation." },
     { "id": "fixes", "label": "Fixes", "about": "Places where the game itself went wrong or is known to stop people. As shipped, nothing is changed." },
     { "id": "definitive", "label": "Definitive", "about": "The changes of the hack Definitive Edition by TheGreatBen, each on its own. As shipped, nothing is changed." },
+    { "id": "packs", "label": "Packs", "about": "Pictures and music made by other players, in place of the game's own. No pack comes with the game." },
     { "id": "game", "label": "Game", "about": "Starting up, rewinding and other helpers." }
   ],
   "options": [
@@ -182,6 +183,14 @@
       "help": "Work in the fairy village takes a tenth of the time.", "when": { "definitive.all": ["false"] } },
     { "id": "definitive.shop", "page": "definitive", "clash": "hack", "label": "Shisu in Parch", "kind": "bool", "store": "game", "default": "false",
       "help": "The shop in Parch sells two things that the shisu needs.", "when": { "definitive.all": ["false"] } },
+    { "id": "packs.pictures", "page": "packs", "label": "Picture pack", "kind": "choice", "store": "game", "default": "off", "folder": "pictures",
+      "help": "New pictures for people, places and menus. Each folder in \"pictures\", beside the game, is one pack. A change shows from the next place you enter.",
+      "choices": [["off", "The game's own"]] },
+    { "id": "packs.collect", "page": "packs", "label": "Collect pictures", "kind": "bool", "store": "game", "default": "false",
+      "help": "For making a pack: every picture you come across is saved in \"dumps\" in the pack's folder, or in \"pictures/My pack\"." },
+    { "id": "packs.music", "page": "packs", "label": "Music pack", "kind": "choice", "store": "game", "default": "off", "folder": "music",
+      "help": "Other recordings in place of the game's music. Each folder in \"music\", beside the game, is one pack. Songs a pack does not have are played by the game.",
+      "choices": [["off", "The game's own"]] },
     { "id": "game.mouse", "page": "game", "label": "Mouse", "kind": "choice", "store": "game", "default": "off",
       "help": "Point at a line in any of the game's menus and click. A right click goes back. On a map, hold the left button to walk and right click for the menu.",
       "choices": [["off", "Off"], ["on", "On"]] },

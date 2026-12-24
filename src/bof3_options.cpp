@@ -1,13 +1,16 @@
 /* The option table, bof3.ini, and the first settings.toml. */
 #include "bof3_options.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "psx_sdl.h"
 #include "bof3_options.inc"
@@ -35,9 +38,35 @@ int index_of(const Bof3Option &o, const char *value) {
     return -1;
 }
 
+/* Packs: each folder in `folder` is one more choice, called what the folder is called. */
+void find_packs(Bof3Option &o) {
+    static std::vector<std::string> names[8];
+    static std::vector<const char *> lists[16];
+    static int used = 0;
+    if (used >= 8) return;
+    auto &found = names[used];
+    std::error_code error;
+    for (const auto &entry : std::filesystem::directory_iterator(std::filesystem::u8path(std::string(bof3_folder()) + o.folder), error))
+        if (entry.is_directory(error)) {
+            const auto letters = entry.path().filename().u8string();
+            const std::string name(letters.begin(), letters.end());
+            if (index_of(o, name.c_str()) < 0 && name[0] != '.') found.push_back(name);
+        }
+    std::sort(found.begin(), found.end());
+    auto &values = lists[used * 2], &labels = lists[used * 2 + 1];
+    values.assign(o.values, o.values + o.count);
+    labels.assign(o.labels, o.labels + o.count);
+    for (const auto &name : found) { values.push_back(name.c_str()); labels.push_back(name.c_str()); }
+    o.values = values.data();
+    o.labels = labels.data();
+    o.count = (int)values.size();
+    ++used;
+}
+
 void read_locked() {
     if (g_read) return;
     g_read = true;
+    for (auto &o : kOptions) if (o.folder) find_packs(o);
     std::ifstream in(ini_path());
     std::string line, section;
     while (std::getline(in, line)) {

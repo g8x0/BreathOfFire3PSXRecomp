@@ -34,6 +34,7 @@ def licences(to):
     for f in (ENGINE / "runtime/licenses").iterdir():
         shutil.copy2(f, to / f.name)
     shutil.copy2(ENGINE / "LICENSE", to / "psxrecomp-LICENSE.txt")
+    shutil.copy2(ROOT / "third_party/audio/LICENSE-dr_libs", to / "dr_libs-LICENSE.txt")
     shutil.copy2(ENGINE / "THIRD_PARTY_ATTRIBUTION.md", to / "psxrecomp-THIRD_PARTY_ATTRIBUTION.md")
     for core in sorted((BUILD / "shared-cores").iterdir()):
         source = shared_core(core)
@@ -115,6 +116,7 @@ def main():
     for f in stage.glob("*.pdb"):
         f.unlink()
     clean_paths(stage)
+    shutil.copytree(ROOT / "docs", stage / "docs")
     for f in ("README.md", "LICENSE"):
         shutil.copy2(ROOT / f, stage / f)
     licences(stage / "licenses")

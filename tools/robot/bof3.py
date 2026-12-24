@@ -122,7 +122,9 @@ class Game:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         exe = Path(exe).resolve()
-        env = dict(os.environ, PSX_X_DEBUG_PAUSE="1", SDL_AUDIODRIVER="dummy")
+        env = dict(os.environ, PSX_X_DEBUG_PAUSE="1", SDL_AUDIODRIVER="dummy",
+                   # a controller somebody plays another game with must not press buttons here
+                   SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x0001/0x0001", SDL_JOYSTICK_HIDAPI="0", SDL_XINPUT_ENABLED="0")
         self.log = open(self.work / "game.log", "w")
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         self.process = subprocess.Popen(

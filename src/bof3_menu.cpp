@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "bof3_masters.h"
+#include "bof3_music.h"
 #include "bof3_options.h"
 #include "psx_menu_host.h"
 #include "psx_sdl.h"
@@ -38,7 +39,7 @@ constexpr uint32_t kPanel = rgba(38, 32, 42, 240), kBar = rgba(24, 20, 28, 250),
 enum Act { NONE, UP, DOWN, LEFT, RIGHT, OK, BACK, PREV, NEXT, SAVE, TOGGLE };
 
 struct Row {
-    enum Kind { OPTION, ACTION, SLOT, PUPIL } kind = ACTION;
+    enum Kind { OPTION, ACTION, SLOT, PUPIL, SONG } kind = ACTION;
     const Bof3Option *option = nullptr;
     int number = 0;                     /* what an action does, or which slot */
     std::string label, value;
@@ -75,11 +76,12 @@ struct Menu {
     int tex_w = 0, tex_h = 0;
 } m;
 
-int page_count() { return bof3_page_count() + (bof3_masters_on() ? 3 : 2); }
+int page_count() { return bof3_page_count() + (bof3_masters_on() ? 4 : 3); }
 int slots_page() { return page_count() - 1; }
+int jukebox_page() { return slots_page() - 1; }
 int masters_page() { return bof3_masters_on() ? bof3_page_count() + 1 : -1; }
 const char *page_label(int p) {
-    return p == 0 ? "Menu" : p == slots_page() ? "Saves" : p == masters_page() ? "Masters" : bof3_page_label(p - 1);
+    return p == 0 ? "Menu" : p == slots_page() ? "Saves" : p == masters_page() ? "Masters" : p == jukebox_page() ? "Jukebox" : bof3_page_label(p - 1);
 }
 
 /* ---- values ---- */
@@ -144,6 +146,18 @@ void build() {
             m.rows.push_back(r);
         }
         if (m.rows.empty()) action(0, "Not now", "Masters can be changed while the party walks around, not in battles, scenes or shops.", false);
+    } else if (m.page == jukebox_page()) {
+        const int chosen = bof3_jukebox_song(), now = bof3_song_now();
+        for (int i = 0; i <= bof3_song_count(); ++i) {
+            if (i && !bof3_song_playable(i)) continue;
+            Row r; r.kind = Row::SONG; r.number = i; r.live = bof3_jukebox_ready();
+            r.label = i ? std::string(i < 10 ? "  " : i < 100 ? " " : "") + std::to_string(i) + "  " + bof3_song_name(i) : "The music of the place";
+            r.value = i == chosen ? "chosen" : i && i == now ? "now" : i && bof3_song_in_pack(i) ? "from your pack" : "";
+            r.help = !r.live ? "Songs can be chosen while the party walks around, not in battles, scenes or shops."
+                   : i ? "Plays when you go back to the game, and goes on in the next places until you stop it here. Battles and scenes keep their own."
+                   : "Stops the jukebox.";
+            m.rows.push_back(r);
+        }
     } else if (m.page == slots_page()) {
         const int count = m.host->state_slot_count ? m.host->state_slot_count() : 0;
         for (int i = 0; i < count; ++i) {
@@ -399,6 +413,11 @@ void act(Act a) {
                 if (bof3_master_learn(r.pupil.who)) m.note = "Learned when you go back to the game.";
             } else ask(r.pupil.master < 0 ? "Study with " + bof3_master_name(r.pick) + "?"
                                           : "Leave " + bof3_master_name(r.pupil.master) + "? The levels studied there start over.", ASK_MASTER);
+        } else if (r.kind == Row::SONG) {
+            if (!r.live) break;
+            bof3_jukebox_play(r.number);
+            m.note = r.number ? "Plays when you go back to the game." : "The music of the place comes back.";
+            build();
         } else if (r.kind == Row::SLOT) {
             if (!m.host->state_available()) break;
             if (r.live) ask("Load slot " + std::to_string(r.number + 1) + "? What you did since your last save is lost.", ASK_LOAD, r.number);

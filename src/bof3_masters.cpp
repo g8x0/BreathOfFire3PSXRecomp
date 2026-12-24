@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <iterator>
 
+#include "bof3_music.h"
 #include "bof3_options.h"
 #include "cpu_state.h"
 #include "func_override.h"
@@ -114,6 +115,7 @@ void lessons() {
 int update_field(CPUState *cpu) {
     bof3_fixes_field(cpu);
     bof3_definitive_field(cpu);
+    bof3_jukebox_field(cpu);
     lessons();
     if (!s_waiting) return 0;
     const int waiting = s_waiting;

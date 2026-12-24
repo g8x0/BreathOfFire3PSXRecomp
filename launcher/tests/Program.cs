@@ -45,7 +45,7 @@ try
             Check(row.Label == option.GetProperty("label").GetString() && row.Section == pages[option.GetProperty("page").GetString()!] && row.Help == option.GetProperty("help").GetString()
                 && GameOptions.TextOf(row.DefaultValue) == option.GetProperty("default").GetString(), "row " + row.Id);
         }
-        Check(options.All.Count == listed.Count && adapter.Definition.Options.Count == listed.Count + 18, "no other rows than the disc, the folder, the hacks and the keys");
+        Check(options.All.Count == listed.Count && adapter.Definition.Options.Count == listed.Count + 19, "no other rows than the disc, the folder, the hacks, the packs and the keys");
         foreach (var preset in adapter.Presets)
             foreach (var (id, value) in preset.Values)
                 Check(options.Find(id) is { } entry && OptionValidation.ValidateValue(entry.Row, value) is null, $"preset {preset.Id}: {id} is in options.json with this value");
@@ -367,6 +367,48 @@ try
         running = false;
     }
 
+    // ---- picture and music packs
+    {
+        var folder = NewGame("packs");
+        var adapter = Adapter(folder, "packs-data");
+        var controller = new LauncherController(adapter);
+        string Zip(string name, params string[] files)
+        {
+            var path = Path.Combine(root, name);
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            foreach (var file in files) using (var to = new StreamWriter(zip.CreateEntry(file).Open())) to.Write("made up " + file);
+            return path;
+        }
+        IEnumerable<string> Choices(string id) => adapter.Definition.Options.Single(row => row.Id == id).Choices!.Select(choice => choice.Value);
+        string Now(string id) => controller.Snapshot.Values[id].GetString()!;
+        string Add(string path) { controller.Commit(GameAdapter.PackId, On(path)); return Now(GameAdapter.PackId); }
+
+        Check(Choices("packs.music").SequenceEqual(new[] { "off" }), "no packs at first");
+        Check(Add(Zip("songs.zip", "Piano/109 Battle.ogg", "Piano/town-1.pcm", "Piano/cover.png", "Piano/readme.txt", "Piano/setup.exe")) == "" && Now("packs.music") == "Piano" && Now("packs.pictures") == "off", "a music pack is found out and chosen");
+        Check(Directory.GetFiles(Path.Combine(folder, "music", "Piano")).Select(Path.GetFileName).Order().SequenceEqual(new[] { "109 Battle.ogg", "readme.txt", "town-1.pcm" }), "only music and texts are unpacked");
+        Check(File.ReadAllText(Path.Combine(folder, "bof3.ini")).Contains("Piano"), "the game is told");
+        Add(Zip("Bright.zip", "a.png", "deep/b.png"));
+        Check(Now("packs.pictures") == "Bright" && File.Exists(Path.Combine(folder, "pictures", "Bright", "replacements", "a.png")) && File.Exists(Path.Combine(folder, "pictures", "Bright", "replacements", "deep", "b.png")), "loose pictures go where the game looks");
+        Add(Zip("x.zip", "Sharp/replacements/one.png", "Sharp/dumps/two.png", "Sharp/readme.txt"));
+        Check(Now("packs.pictures") == "Sharp" && File.Exists(Path.Combine(folder, "pictures", "Sharp", "replacements", "one.png")) && !Directory.Exists(Path.Combine(folder, "pictures", "Sharp", "dumps")), "a finished pack keeps its shape");
+        Add(Zip("y.zip", "Sharp/replacements/one.png"));
+        Check(Now("packs.pictures") == "Sharp (2)" && File.Exists(Path.Combine(folder, "pictures", "Sharp", "replacements", "one.png")), "never over another pack");
+        Add(Zip("z.zip", "SLUS-00422-texture-replacements/Hashes.ini", "SLUS-00422-texture-replacements/p/1.png"));
+        Check(File.Exists(Path.Combine(folder, "pictures", "SLUS-00422-texture-replacements", "p", "1.png")), "a pack of another emulator stays as it is");
+        Fails(() => Add(Zip("bad.zip", "a/../../../out.ogg", "a/1.ogg")), "a file that wants out of its folder");
+        Check(!File.Exists(Path.Combine(root, "out.ogg")) && !Directory.EnumerateDirectories(Path.Combine(folder, "music"), ".new-*").Any(), "nothing is left of it");
+        Fails(() => Add(Zip("none.zip", "readme.txt")), "a file without a pack");
+        running = true;
+        Fails(() => Add(Zip("late.zip", "1.ogg")), "adding a pack while the game runs");
+        running = false;
+        Directory.Delete(Path.Combine(folder, "music", "Piano"), recursive: true);
+        controller = new LauncherController(adapter);
+        Check(Now("packs.music") == "off" && Choices("packs.music").SequenceEqual(new[] { "off" }), "a deleted pack is the game's own music again");
+        var opened = "";
+        GameAdapter.OpenFolder = path => opened = path;
+        Check((await adapter.Tools.Single(tool => tool.Id == "packs.open").RunForResultAsync(new LauncherToolContext(profile, controller.Snapshot.Values, null, null, default)))!.Succeeded && opened == folder, "the folder is opened");
+    }
+
     // ---- memory cards
     {
         var folder = NewGame("cards");
@@ -374,7 +416,7 @@ try
         var context = new LauncherToolContext(profile, adapter.ReadSettings(profile).Values, null, null, default);
         LauncherTool Tool(string id) => adapter.Tools.Single(tool => tool.Id == id);
         var card = Path.Combine(folder, "saves", "card1.mcd");
-        Check(adapter.Tools.Count == 4 && Tool("card.1.import").Description.StartsWith("There is no card yet") && !(await Tool("card.1.export").RunForResultAsync(context))!.Succeeded, "no card yet");
+        Check(adapter.Tools.Count == 5 && Tool("card.1.import").Description.StartsWith("There is no card yet") && !(await Tool("card.1.export").RunForResultAsync(context))!.Succeeded, "no card yet");
         Directory.CreateDirectory(Path.GetDirectoryName(card)!);
         var old = PlayStationMemoryCard.Blank().ToBytes();
         old[5 * 8192] = 7;   // something to recognise it by
@@ -428,6 +470,7 @@ try
         {
             ["settings.toml"] = "settings_format = 2\n", ["bof3.ini"] = "[play]\nspeed = 2\n", ["input.ini"] = "[mapping]\ncross = b\n", ["keybinds.ini"] = "[player1]\ncross = J\n",
             ["saves/card1.mcd"] = "card one", ["saves/card2.mcd"] = "card two", ["mods/state.toml"] = "format_version = 2\n", ["mods/installed/hack.a/1.0.0/manifest.toml"] = "made", ["saves/openbios/state_1.pst"] = "a state",
+            ["pictures/A pack/replacements/one.png"] = "a picture", ["music/A pack/1.ogg"] = "a song",
         };
         foreach (var (name, text) in player)
         {

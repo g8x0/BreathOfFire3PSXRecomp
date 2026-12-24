@@ -1,5 +1,6 @@
 /* Comfort: faster text and battles, more or fewer random battles, enemy HP, more experience and money. All of it is off as
  * shipped, and then every function here lets the game's own code run untouched. Names are from bof3-decomp. */
+#include "bof3_music.h"
 #include "bof3_options.h"
 #include "func_override.h"
 #include "mod_plugins.h"
@@ -139,6 +140,8 @@ int walk_speed(CPUState *cpu) {
 int vsync(CPUState *cpu) {
     bof3_descriptions_step();
     bof3_screen_step();
+    bof3_pictures_step();
+    bof3_music_step();
     bof3_fixes_step();
     bof3_definitive_step();
     bof3_notices_step();

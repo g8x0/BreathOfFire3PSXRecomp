@@ -19,6 +19,8 @@ public sealed class GameOptions
         public bool Fraction { get; init; }
         /// <summary>Stays at its default while playing "hack": a hack, "any": any hack or translation. Empty: never.</summary>
         public string Clash { get; init; } = "";
+        /// <summary>The folder in the game folder whose subfolders are choices too. Empty: none.</summary>
+        public string Folder { get; init; } = "";
     }
 
     public IReadOnlyList<Entry> All { get; }
@@ -76,7 +78,8 @@ public sealed class GameOptions
             var when = option.TryGetProperty("when", out var needs)
                 ? needs.EnumerateObject().ToDictionary(need => need.Name, need => (IReadOnlyList<string>)need.Value.EnumerateArray().Select(value => value.GetString()!).ToArray(), StringComparer.Ordinal)
                 : new();
-            all.Add(new(row, store, number, start, when) { Fraction = number && row.Choices!.Any(choice => choice.Value.Contains('.')), Clash = option.TryGetProperty("clash", out var clash) ? clash.GetString()! : "" });
+            all.Add(new(row, store, number, start, when) { Fraction = number && row.Choices!.Any(choice => choice.Value.Contains('.')), Clash = option.TryGetProperty("clash", out var clash) ? clash.GetString()! : "",
+                Folder = option.TryGetProperty("folder", out var folder) ? folder.GetString()! : "" });
         }
         return new(all, intros);
     }
@@ -90,6 +93,8 @@ public sealed class GameOptions
     {
         if (entry.IsSwitch) return text is "true" or "false" ? OptionValue.From(text == "true") : null;
         var choices = (LiveChoices)entry.Row.Choices!;
+        // A pack that was deleted: the game's own.
+        if (entry.Folder.Length > 0) return OptionValue.From(choices.Any(choice => choice.Value == text) ? text : entry.Default);
         if (!entry.Number) return OptionValue.From(choices.Any(choice => choice.Value == text) ? text : choices.Add(text));
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number)) return null;
         var same = choices.FirstOrDefault(choice => double.TryParse(choice.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var known) && known == number);
@@ -114,6 +119,12 @@ public sealed class GameOptions
     internal sealed class LiveChoices(IEnumerable<ChoiceItem> items) : IReadOnlyList<ChoiceItem>
     {
         private volatile ChoiceItem[] items = items.ToArray();
+        private readonly ChoiceItem[] own = items.ToArray();
+        /// <summary>The list's own choices and then these.</summary>
+        public void Follow(IEnumerable<string> found)
+        {
+            lock (this) items = own.Concat(found.Where(name => own.All(item => item.Value != name)).Select(name => new ChoiceItem(name, name))).ToArray();
+        }
         public string Add(string value, string? label = null)
         {
             lock (this) if (!items.Any(item => item.Value == value)) items = items.Append(new(value, label ?? value + " (set in the file)")).ToArray();

@@ -16,12 +16,11 @@
 - The mouse: point and click in every menu and in battle, hold to walk. Circle or cross for yes and back
 - Always run (or run twice as fast), a bag that keeps itself in order, experience for the characters who stay behind
 - Less flashing, filters for colour-blind players, brightness and colour, a soft glow, and old-screen looks
+- [Picture packs](docs/PICTURES.md) and [music packs](docs/MUSIC.md) made by players, and a jukebox with every song of the game
 - Clearer descriptions, treasure hints, help with the minigames, studying with masters from the menu
 
 ## Planned
 
-- Music packs and a jukebox
-- Picture packs
 - Randomizer, then Archipelago
 
 It plays like the original until you turn something on. Every option is in the Breath of Fire III Companion launcher and in the in-game menu.
@@ -47,6 +46,7 @@ Your disc is only read, never copied or changed. No BIOS file is needed: the bui
 - [bof3-notes](https://github.com/glitch-in-the-herring/bof3-notes) by glitch-in-the-herring: game formulas and file notes
 - [bof3-wiki](https://github.com/kerokline/bof3-wiki) by kerokline: file formats and sound
 - Breath of Fire III: Definitive Edition by TheGreatBen, with Faster Learning by RoSoDude: the changes on the Definitive page, rebuilt from their numbers. No file of the hack is included
+- [dr_libs](https://github.com/mackron/dr_libs) by David Reid and [stb_vorbis](https://github.com/nothings/stb) by Sean Barrett: reading the sound files of music packs
 - [font8x8](https://github.com/d7samurai/font8x8): the public-domain letters of the in-game settings menu
 
 Breath of Fire belongs to Capcom. This is an unofficial fan project.
