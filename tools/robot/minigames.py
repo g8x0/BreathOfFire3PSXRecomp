@@ -480,6 +480,17 @@ def glass_house(g):
     return done(38) and done(39)
 
 
+def furnace(g):
+    """The plant's storage house: over the belts to its door, and Momo shoots the furnace open."""
+    if not g.lead(5) or (12, 90) not in g.reach() and not (levers(g, (38, 42)) and g.leave(g.exits()[1])):
+        return False
+    g.step(60)
+    for x in (11, 12):
+        if g.u16(0x80143F00) == 49 and use(g, (x, 86), (0, -1), "TRIANGLE"):
+            g.play_on(9000)
+    return g.u16(0x80143F00) == 117
+
+
 def play(g):
     s = g.state()
     if s["mode"] == "ability menu" and s["scenario"] == 6 and s["area"] in (94, 92):
@@ -492,3 +503,34 @@ def play(g):
         return False
     found[1](g)
     return True
+
+
+def power(g):
+    """The laboratory's power switch: it is behind the lower door of the neighbouring hall."""
+    from bof3 import AREA
+    if g.u16(AREA) == 118:
+        if (72, 4) not in g.reach() and not g.leave(g.exits()[19]) or not g.leave(g.exits()[10]):
+            return False
+        g.step(60)
+    return g.u16(AREA) == 119 and use(g, (73, 76), (-1, 0))
+
+
+def notes(g):
+    """The yellow book by the first machine of the laboratory: it is read from half a cell to the side of it."""
+    if not g.go((61, 72)):
+        return False
+    g.step(8, "LEFT", "UP")
+    g.step(10)
+    g.tap("CROSS", 4, 40)
+    return g.play_on(9000)
+
+
+def door_four(g):
+    """The laboratory's last door, from the hall with the four machines, and on to what grows behind it."""
+    from bof3 import AREA
+    if g.u16(AREA) == 117:
+        for area, number in ((117, 10), (117, 12), (117, 14), (118, 16), (119, 4)):
+            if g.u16(AREA) != area or not g.leave(g.exits()[number]):
+                return False
+            g.step(60)
+    return g.go((10, 2), (10, 3)) is not False and g.play_on(30000)

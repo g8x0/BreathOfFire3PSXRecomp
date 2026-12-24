@@ -810,11 +810,18 @@ class Game:
             return
         code = g.code(*cells[0])
         to = next((n for n, c in ((1, cells[1]), (-1, cells[2])) if g.code(*c) == code or code + g.code(*c) == 0x141), 0)
-        for _ in range(8):
+        for i in range(20):
             x2, y2 = self.spot()
             if to == 0 or (x2 % 1 if along[0] else y2 % 1) == 0.5:
                 break
-            self.step(2, *WAYS[along[0] * to, along[1] * to])
+            if i % 4 == 3:                   # not from here: lean against the stairs, or come from the other cell
+                aside = along[0] * to, along[1] * to
+                self.step(40, *set(WAYS[way]) & set(WAYS[aside]))
+                if not self.state()["free"] or self.spot() != (x2, y2):
+                    continue
+                self.go((round(x2) + aside[0], round(y2) + aside[1]))
+                to = -to
+            self.step(2 + i // 4, *WAYS[along[0] * to, along[1] * to])
             self.step(12)
 
     def leader(self):
