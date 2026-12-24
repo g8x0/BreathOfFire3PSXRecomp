@@ -1,0 +1,77 @@
+# Disc images and archives. Players supply their own disc. Never commit any of it.
+*.cue
+*.bin
+*.chd
+*.iso
+*.img
+*.mdf
+*.mds
+*.ecm
+*.pbp
+*.cso
+*.7z
+*.zip
+*.rar
+
+# BIOS files. The toolkit's own OpenBIOS comes with the submodule.
+/bios/
+SCPH*
+
+# Hacks and translations, player-supplied
+*.ppf
+*.xdelta
+*.ips
+*.bps
+*.ups
+
+# Memory cards, saves and save states
+*.mcr
+*.mcd
+*.mc
+*.srm
+*.sav
+*.state
+/saves/
+
+# Generated from the disc
+/generated/
+/extracted/
+/disc/
+*.EMI
+*.STR
+*.XA
+
+# Music and texture packs, player-supplied
+/music/
+*.pcm
+*.flac
+*.ogg
+*.mp3
+*.wav
+/textures/
+
+# Build trees and packaged output
+/build/
+/build-*/
+/dist/
+
+# Private notes, logs and player reports
+/private/
+/research/
+/docs/research/
+*.pdf
+diagnostics/
+reports/
+last_run_report.json
+retroachievements.token
+.local/
+
+# Settings written beside the program on one machine
+/settings.toml
+/config.ini
+/input.ini
+/bios.cfg
+
+__pycache__/
+*.pyc
+.DS_Store
