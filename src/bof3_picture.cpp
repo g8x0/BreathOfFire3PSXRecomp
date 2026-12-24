@@ -11,6 +11,8 @@
 #include "mod_plugins.h"
 #include "cpu_state.h"
 
+extern "C" uint8_t *memory_get_ram_ptr(void);
+
 namespace {
 
 constexpr uint32_t kCameraUpdate = 0x801527E4;    /* Camera_Update: runs every frame a map is on screen */
@@ -54,24 +56,267 @@ int camera_update(CPUState *) {
     static int32_t shown = 0;
     psx_mod_set_world_scene_predicate(map_on_screen);
     take_shape();
-    s_seen_at = psx_mod_read_word(kFrameCount);
+    const uint32_t now = psx_mod_read_word(kFrameCount);
+    const bool jumped = s_seen && now - s_seen_at > 3;  /* a new map or a loaded state: its lists are not ours */
+    s_seen_at = now;
     s_seen = true;
     const int32_t wide = psx_mod_widescreen_view_x_margin();
-    if (wide != shown) {
+    if (wide != shown || (jumped && wide > 0)) {
         shown = wide;
         psx_mod_write_byte(kRefreshCount, 3);
     }
     return 0;
 }
 
-/* The game leaves out some columns of its 28 by 56 tiles at both sides, by the camera's angle and height. Scene mode
- * 0x23 is its own way to leave out none. */
+/* ---- Tiles beyond the game's own window -----------------------------------------------------------------------------
+ * The game keeps a window of 28 by 56 tiles and has room for 1024 of them on screen. A wide view of the world map holds
+ * more than that. The game then draws the middle as it always does, and the rest is drawn here from the same map data,
+ * into the same lists of each row, with packets of our own. */
+
+constexpr uint32_t kMap = 0x80104000;             /* g_AreaMapBundle */
+constexpr uint32_t kCells = 0x8012C000;           /* g_AreaCells: tile x, tile y, slot */
+constexpr uint32_t kGrid = 0x80141880;            /* g_AreaCellGrid: what stands on each tile */
+constexpr uint32_t kLists = 0x80142CC0;           /* g_AreaCellPacketLists: 6 lists of {first, last} for each row */
+constexpr uint32_t kBuffer = 0x80143D44;          /* g_GfxBufferIndex */
+constexpr uint32_t kCamera = 0x801492E8;          /* g_CameraMatrix */
+constexpr uint32_t kOriginX = 0x80149320, kOriginY = 0x80149322;
+constexpr uint32_t kGridRow = 0x80149326;
+constexpr uint32_t kBackdrop = 0x8014933A;        /* g_AreaBackdropFlags */
+constexpr uint32_t kWorldMap = 0x80143F02;        /* g_GameArea.request_flags, bit 0 */
+constexpr uint32_t kDrawLayer = 0x80155B40;       /* Area_CellDrawLayer */
+constexpr int kColumns = 28, kRows = 56, kRowLists = 55;
+constexpr uint32_t kPacket = 40, kMostPackets = 6000;
+constexpr uint32_t kPageX = 5, kPageY = 1;        /* where the tiles are in video memory */
+
+uint32_t s_packets[2];                            /* one arena for each of the two frames in flight */
+
+const uint8_t *ram(uint32_t at) { return memory_get_ram_ptr() + (at & 0x1FFFFF); }
+uint32_t word(uint32_t at) { uint32_t v; std::memcpy(&v, ram(at), 4); return v; }
+int half(uint32_t at) { int16_t v; std::memcpy(&v, ram(at), 2); return v; }
+
+struct Camera {
+    int32_t m[9], t[3];
+    Camera() {
+        for (int i = 0; i < 9; i++) m[i] = half(kCamera + 2 * i);
+        for (int i = 0; i < 3; i++) t[i] = (int32_t)word(kCamera + 20 + 4 * i);
+    }
+    /* what the console's 3D chip makes of a point: screen 1000 away, middle at 160, 120 */
+    bool see(int32_t x, int32_t y, int32_t z, int32_t *sx, int32_t *sy) const {
+        int64_t v[3];
+        for (int r = 0; r < 3; r++)
+            v[r] = (((int64_t)t[r] << 12) + (int64_t)m[3 * r] * x + (int64_t)m[3 * r + 1] * y + (int64_t)m[3 * r + 2] * z) >> 12;
+        if (v[2] <= 500) return false;
+        const int64_t n = (((int64_t)1000 * 0x20000 / v[2]) + 1) / 2;
+        *sx = (int32_t)((v[0] * n + (160 << 16)) >> 16);
+        *sy = (int32_t)((v[1] * n + (120 << 16)) >> 16);
+        return true;
+    }
+};
+
+struct Map {
+    int width, height, ox, oy;
+    uint32_t cells, grid, tiles, records;
+    Map() {
+        width = *ram(kMap); height = *ram(kMap + 1);
+        ox = half(kOriginX); oy = half(kOriginY);
+        cells = kMap + 0x30;
+        grid = kMap + 4u * (uint16_t)half(kMap + 2);
+        tiles = grid + 4u * (uint32_t)((width * height + 1) / 2);
+        records = kMap + 4u * (uint16_t)half(kMap + 0x24);
+    }
+    uint32_t corners(int x, int y) const { return cells + 4u * (uint32_t)(y * width + x); }
+    /* the window of the game holds this tile */
+    bool inside(int x, int y) const {
+        const unsigned row = (unsigned)(x - ox + y - oy);
+        const int column = x - ox - ((int)row + 1) / 2;
+        return row < (unsigned)kRows && column >= 0 && column < kColumns;
+    }
+};
+
+/* Area_ApplyTileToQuad: the texture of one tile, from its word in the map */
+void put_texture(uint32_t at, uint32_t part) {
+    uint32_t uv[4];
+    const uint32_t direct = !(part >> 31), sheet = part >> 28 & 3;
+    if (part & 0x800) {
+        const uint32_t row = kMap + 4u * (uint16_t)half(kMap + 6 + 4 * sheet) + 8 * (part & 0x7FF);
+        const uint32_t a = word(row), b = word(row + 4);
+        uv[0] = (a >> 24) | (a >> 16 & 0xFF) << 8; uv[1] = (a >> 8 & 0xFF) | (a & 0xFF) << 8;
+        uv[2] = (b >> 24) | (b >> 16 & 0xFF) << 8; uv[3] = (b >> 8 & 0xFF) | (b & 0xFF) << 8;
+    } else {
+        uint32_t u = (part & 0xF) << 4, v = part & 0xF0, w = 15, h = 15;
+        if (part & 0xF00) {
+            const uint32_t a = word(kMap + 4u * (uint16_t)half(kMap + 4 + 4 * sheet) + 4 * (part & 0xFF));
+            u = a >> 24; v = a >> 16 & 0xFF; w = a >> 8 & 0xFF; h = a & 0xFF;
+        }
+        const uint32_t right = (u + w) & 0xFF, low = (v + h) & 0xFF;
+        uv[0] = u | v << 8; uv[1] = right | v << 8; uv[2] = u | low << 8; uv[3] = right | low << 8;
+    }
+    auto swap = [&uv](int a, int b) { const uint32_t t = uv[a]; uv[a] = uv[b]; uv[b] = t; };
+    if (part & 0x40000) {                         /* a quarter turn */
+        const uint32_t t = uv[0];
+        uv[0] = uv[2]; uv[2] = uv[3]; uv[3] = uv[1]; uv[1] = t;
+    }
+    if (part & 0x10000) { swap(0, 1); swap(2, 3); }
+    if (part & 0x20000) { swap(0, 2); swap(1, 3); }
+    const uint32_t colours = part >> 24 & 0xF, light = part >> 16 & 0xF8;
+    uint32_t clut = (colours * direct + 0x1E3) << 6;
+    if (!direct) clut |= colours;
+    const uint32_t page = direct << 7 | (part >> 12 & 3) << 5 | kPageY << 4 | (kPageX + 2 * sheet);
+    psx_mod_write_word(at + 4, 0x2C000000u | (part >> 15 & 1) << 25 | light << 16 | light << 8 | light);
+    psx_mod_write_word(at + 12, uv[0] | (clut & 0xFFFF) << 16);
+    psx_mod_write_word(at + 20, uv[1] | page << 16);
+    psx_mod_write_word(at + 28, uv[2]);
+    psx_mod_write_word(at + 36, uv[3]);
+}
+
+struct Drawer {
+    uint32_t next, end, buffer;
+    /* adds a packet to the end of a list of a row, the way the game does */
+    uint32_t add(uint32_t part, int row, uint32_t list, const int32_t (&xy)[4][2]) {
+        if (next + kPacket > end) return 0;
+        const uint32_t at = next, last = kLists + 0x30u * (uint32_t)row + 8 * (buffer + list) + 4;
+        next += kPacket;
+        put_texture(at, part);
+        for (uint32_t i = 0; i < 4; i++)
+            psx_mod_write_word(at + 8 + 8 * i, (uint32_t)(uint16_t)xy[i][0] | (uint32_t)xy[i][1] << 16);
+        const uint32_t before = psx_mod_read_word(last);
+        psx_mod_write_word(at, 9u << 24);
+        psx_mod_write_word(before, (psx_mod_read_word(before) & 0xFF000000u) | (at & 0xFFFFFF));
+        psx_mod_write_word(last, at);
+        return at;
+    }
+};
+
+void draw_beyond(int32_t wide) {
+    static bool asked = false;
+    if (!asked) {
+        asked = true;
+        for (uint32_t &arena : s_packets) arena = psx_mod_alloc_gpu_dma_memory(kPacket * kMostPackets, 16);
+    }
+    const uint32_t buffer = psx_mod_read_byte(kBuffer) & 1;
+    if (!s_packets[buffer]) return;
+    const Map map;
+    const Camera camera;
+    static uint8_t drawn[256][256];
+    std::memset(drawn, 0, sizeof drawn);
+    for (int i = 0; i < kColumns * kRows; i++) {
+        const uint8_t *cell = ram(kCells + 4u * (uint32_t)i);
+        if (cell[2] | (cell[3] & 0x0F)) drawn[cell[1]][cell[0]] = 1;
+    }
+    Drawer out{s_packets[buffer], s_packets[buffer] + kPacket * kMostPackets, buffer};
+    for (int y = 1; y < map.height - 1; y++) {
+        for (int x = 1; x < map.width - 1; x++) {
+            if (drawn[y][x]) continue;
+            const uint32_t at = map.corners(x, y);
+            const int8_t *h = (const int8_t *)ram(at);
+            const int32_t px = (x << 7) - 0x4040, py = (y << 7) - 0x4040;
+            int32_t top[4][2];
+            if (!camera.see(px, py, -h[0] * 16, &top[0][0], &top[0][1])) continue;
+            if (top[0][0] < -50 - wide || top[0][0] > 370 + wide || top[0][1] < -200 || top[0][1] > 290) continue;
+            const uint32_t tile = (uint16_t)half(map.grid + 2u * (uint32_t)(y * map.width + x));
+            if (!tile) continue;
+            if (!camera.see(px + 0x80, py, -h[1] * 16, &top[1][0], &top[1][1]) ||
+                !camera.see(px, py + 0x80, -h[2] * 16, &top[2][0], &top[2][1]) ||
+                !camera.see(px + 0x80, py + 0x80, -h[3] * 16, &top[3][0], &top[3][1])) continue;
+            uint32_t entry = map.tiles + 4 * tile, part = word(entry);
+            int row = x - map.ox + y - map.oy;
+            row = row < 0 ? 0 : row >= kRowLists ? kRowLists - 1 : row;
+            const bool under = part >> 30 & 1, raised = part >> 14 & 1;
+            if (under && raised) out.add(part, row ? row - 1 : 0, 0, top);
+            else out.add(part, row, under ? 2 : 0, top);
+            entry += 4;
+            const int8_t *south = (const int8_t *)ram(map.corners(x, y + 1)), *east = h + 4;
+            if (south[0] < h[2] || south[1] < h[3]) {
+                int32_t wall[4][2] = {{top[2][0], top[2][1]}, {top[3][0], top[3][1]}};
+                part = word(entry);
+                entry += 4;
+                if (camera.see(px, py + 0x80, -south[0] * 16, &wall[2][0], &wall[2][1]) &&
+                    camera.see(px + 0x80, py + 0x80, -south[1] * 16, &wall[3][0], &wall[3][1]))
+                    out.add(part, row, part >> 30 & 1 ? 0 : 2, wall);
+            }
+            if (east[0] < h[1] || east[2] < h[3]) {
+                int32_t wall[4][2] = {{top[3][0], top[3][1]}, {top[1][0], top[1][1]}};
+                part = word(entry);
+                if (part && camera.see(px + 0x80, py, -east[0] * 16, &wall[3][0], &wall[3][1]) &&
+                    camera.see(px + 0x80, py + 0x80, -east[2] * 16, &wall[2][0], &wall[2][1]))
+                    out.add(part, row, part >> 30 & 1 ? 0 : 2, wall);
+            }
+        }
+    }
+}
+
+/* The game leaves out some columns of its window at both sides, by the camera's angle and height. Scene mode 0x23 is
+ * its own way to leave out none. On the world map it only gets the tiles of the old picture, so it never runs out. */
 int draw_ring(CPUState *cpu) {
-    if (psx_mod_widescreen_view_x_margin() <= 0) return 0;
+    const int32_t wide = psx_mod_widescreen_view_x_margin();
+    if (wide <= 0) return 0;
     const uint8_t mode = psx_mod_read_byte(kSceneMode);
+    static uint8_t held[kColumns * kRows];
+    std::memset(held, 0, sizeof held);
+    bool edge = false;
+    if (psx_mod_read_byte(kWorldMap) & 1) {
+        const Map map;
+        const Camera camera;
+        for (int i = 0; i < kColumns * kRows; i++) {
+            const uint32_t at = kCells + 4u * (uint32_t)i;
+            const int x = *ram(at), y = *ram(at + 1);
+            int32_t sx, sy;
+            if (!x || !y) { edge = true; continue; }
+            const int8_t h = (int8_t)*ram(map.corners(x, y));
+            if (camera.see((x << 7) - 0x4040, (y << 7) - 0x4040, -h * 16, &sx, &sy) && sx >= -50 && sx <= 370) continue;
+            held[i] = (uint8_t)x;
+            psx_mod_write_byte(at, 0);
+        }
+    }
     psx_mod_write_byte(kSceneMode, 0x23);
     func_override_call_original(cpu);
     psx_mod_write_byte(kSceneMode, mode);
+    if (psx_mod_read_byte(kWorldMap) & 1) {
+        for (int i = 0; i < kColumns * kRows; i++) if (held[i]) psx_mod_write_byte(kCells + 4u * (uint32_t)i, held[i]);
+        if (!edge) psx_mod_write_byte(kBackdrop, psx_mod_read_byte(kBackdrop) & 0xFE);
+    }
+    draw_beyond(wide);
+    return 1;
+}
+
+/* What stands on the tiles beyond the window: the game's own function draws it, given a row of those instead. */
+int draw_layer(CPUState *cpu) {
+    if (psx_mod_widescreen_view_x_margin() <= 0) return 0;
+    const int layer = (int)cpu->gpr[4];
+    const uint32_t ra = cpu->gpr[31], sp = cpu->gpr[29];
+    func_override_call_original(cpu);
+    if (layer < 0 || layer >= kRowLists) return 1;
+    const Map map;
+    uint16_t found[512];
+    int count = 0;
+    uint32_t at = map.records;
+    for (int i = 0; i < 4000 && count < 512; i++) {
+        const uint32_t header = word(at);
+        if (!header || !(header >> 16)) break;
+        const int x = header >> 8 & 0xFF, y = header & 0xFF, row = x - map.ox + y - map.oy, across = x - map.ox - (y - map.oy);
+        const int near = row < 0 ? 0 : row >= kRowLists ? kRowLists - 1 : row;
+        if (near == layer && !(row == near && across >= 0 && across < kRows))
+            found[count++] = (uint16_t)((at - map.records) / 4 + 1);
+        at += (header >> 16) * 4;
+    }
+    if (!count) return 1;
+    int row = half(kGridRow) + layer + 1;
+    if (row >= kRows) row -= kRows;
+    const uint32_t list = kLists + 0x30u * (uint32_t)layer + 8u * (psx_mod_read_byte(kBuffer) & 1u);
+    const uint32_t cells = kGrid + 2u * kColumns * (uint32_t)row, first = psx_mod_read_word(list);
+    uint16_t own[kColumns];
+    for (int i = 0; i < kColumns; i++) own[i] = psx_mod_read_half(cells + 2u * (uint32_t)i);
+    psx_mod_write_word(list, 0);
+    for (int done = 0; done < count; done += kColumns) {
+        for (int i = 0; i < kColumns; i++)
+            psx_mod_write_half(cells + 2u * (uint32_t)i, done + i < count ? found[done + i] : 0);
+        cpu->gpr[4] = (uint32_t)layer;
+        cpu->gpr[31] = ra;
+        cpu->gpr[29] = sp;
+        func_override_call_original(cpu);
+    }
+    psx_mod_write_word(list, first);
+    for (int i = 0; i < kColumns; i++) psx_mod_write_half(cells + 2u * (uint32_t)i, own[i]);
     return 1;
 }
 
@@ -106,7 +351,7 @@ int draw_list(CPUState *cpu) {
     auto set = [](uint32_t at, int32_t v) { psx_mod_write_half(at, (uint16_t)v); };
     uint32_t node = cpu->gpr[4];
     for (int i = 0; i < 20000; i++) {
-        const uint32_t at = 0x80000000u | (node & 0x1FFFFC), tag = psx_mod_read_word(at);
+        const uint32_t at = 0x80000000u | (node & 0xFFFFFC), tag = psx_mod_read_word(at);
         const uint32_t kind = (tag >> 24) ? psx_mod_read_byte(at + 7) & 0xFC : 0;
         if (kind == 0x60) {                              /* a tile: corner, then width and height */
             const int32_t left = x(at + 8), width = x(at + 12);
@@ -135,6 +380,7 @@ struct Register {
         func_override_add("bof3.wide.camera", kCameraUpdate, camera_update, FO_CREDIT_SELF);
         func_override_add("bof3.wide.shapes", kDrawOTag, draw_list, FO_CREDIT_SELF);
         func_override_add("bof3.wide.tiles", kDrawRing, draw_ring, FO_CREDIT_SELF);
+        func_override_add("bof3.wide.things", kDrawLayer, draw_layer, FO_CREDIT_SELF);
         func_override_add("bof3.wide.actors", kProjectVisible, project_visible, FO_CREDIT_SELF);
     }
 } s_register;
