@@ -59,12 +59,12 @@ final class TouchLayout {
             items[SYSTEM].set(64, 34, 0, 40, false, true, true);
             return;
         }
-        final float lift = form == TABLET ? 90 : 0, k = form == TABLET ? 1.2f : 1;
-        items[PAD].set(136 * k, 136 * k, 100 * k, 96 * k + lift, false, true, false);
-        items[A].set(76 * k, 76 * k, 72 * k, 80 * k + lift, true, true, false);
-        items[B].set(60 * k, 60 * k, 154 * k, 56 * k + lift, true, true, false);
-        items[Y].set(56 * k, 56 * k, 146 * k, 130 * k + lift, true, true, false);
-        items[X].set(56 * k, 56 * k, 72 * k, 158 * k + lift, true, true, false);
+        final float lift = form == TABLET ? 12 : 0, k = form == TABLET ? 1.2f : 1;
+        items[PAD].set(136 * k, 136 * k, 88 * k, 88 * k + lift, false, true, false);
+        items[A].set(76 * k, 76 * k, 58 * k, 76 * k + lift, true, true, false);
+        items[B].set(60 * k, 60 * k, 140 * k, 52 * k + lift, true, true, false);
+        items[Y].set(56 * k, 56 * k, 132 * k, 126 * k + lift, true, true, false);
+        items[X].set(56 * k, 56 * k, 58 * k, 154 * k + lift, true, true, false);
         items[L].set(64 * k, 40 * k, 48 * k, 34 * k, false, false, false);
         items[START].set(56 * k, 40 * k, 120 * k, 34 * k, false, false, false);
         items[R].set(64 * k, 40 * k, 48 * k, 34 * k, true, false, false);

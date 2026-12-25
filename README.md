@@ -20,7 +20,7 @@ If something goes wrong, please [open an issue](https://github.com/rages4calm/Br
 ## Works now
 
 - Widescreen up to 32:9 with real picture at the sides, 3D up to 16 times sharper, and smooth motion at 60 pictures a second
-- Rewind, fast-forward and save states
+- Rewind, fast-forward and save states (a save state may not load after an update; the saves you make at a diary always do)
 - The changes of Definitive Edition, each with its own switch
 - Whole hacks and fan translations from your own files: add the patch in the launcher (`.xdelta`, `.ppf`, a `.zip` or `.7z`, or a disc you patched). Each has its own saves, and your disc is not changed
 - A guard at McNeil's manor who freezes the original game when spoken to now answers

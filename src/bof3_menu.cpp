@@ -35,6 +35,7 @@
 #include "bof3_font.inc"
 
 extern "C" int psx_savestate_menu_is_open(void);
+extern "C" int savestate_slot_compatible(int slot, char *reason, size_t reason_cap);
 
 namespace {
 
@@ -366,7 +367,7 @@ void paint(int fb_w, int fb_h) {
         int ty = y;
         for (const auto &line : wrap(m.host->state_available() ? "A save state keeps the exact moment. The game's own saves at the diary are safer to keep for long." : "Save states are not available right now.", (right - left - kThumbW - 12) / 8))
             { write(left + kThumbW + 12, ty, line, kText); ty += 11; }
-        if (!m.note.empty()) write(left + kThumbW + 12, ty + 8, m.note, kGold);
+        if (!m.note.empty()) for (const auto &line : wrap(m.note, (right - left - kThumbW - 12) / 8)) { write(left + kThumbW + 12, ty + 8, line, kGold); ty += 9; }
     } else if (!m.rows.empty()) {
         const Row &r = m.rows[m.row];
         std::string help = r.help;
@@ -548,7 +549,8 @@ void act(Act a) {
             build();
         } else if (r.kind == Row::SLOT) {
             if (!m.host->state_available()) break;
-            if (r.live) ask("Load slot " + std::to_string(r.number + 1) + "? What you did since your last save is lost.", ASK_LOAD, r.number);
+            if (r.live && !savestate_slot_compatible(r.number, nullptr, 0)) m.note = "From another version, does not load.";
+            else if (r.live) ask("Load slot " + std::to_string(r.number + 1) + "? What you did since your last save is lost.", ASK_LOAD, r.number);
             else if (m.host->state_save(r.number)) show(false);
         } else if (r.number == DO_CLOSE) show(false);
         else if (r.number == DO_SLOTS) go_page(slots_page());
