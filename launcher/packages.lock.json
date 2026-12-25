@@ -6,13 +6,13 @@
         "type": "Direct",
         "requested": "[0.21.0, 0.21.0]",
         "resolved": "0.21.0",
-        "contentHash": "4mSJA8P7UX1yr+VxyapTs/p4ZtnMTKsWqyGoG7htIA/yRWxsQtnvR6cWBOJ3rKSyB1RYK+PCUOJ7IrZuNePT6Q=="
+        "contentHash": "Q7mps4M+FfGWcU3mDixqpvyj3UYOolqLhDcSME+mG2WvpMj/0zch4dMgTLwEOQXnDgm3NtHP9NXGT6PfjJJ0Jw=="
       },
       "Companion.Launcher.Input": {
         "type": "Direct",
         "requested": "[0.21.0, 0.21.0]",
         "resolved": "0.21.0",
-        "contentHash": "UwMvh+Bo8oj2cDk1qE8oEgHMfOwLDKCKpD77C7KUg7njGpi/ivJ7oMww82Q8qE1TvNP+0b+DFPDl6rbKwMXSww==",
+        "contentHash": "rJjq0BkHzZ/Ka64b9mT+3QjkbIldijQRbfhUSihjAxjjB62J5wfMqdeb80qZTS3mvXIz7AQMkDl3hqXhonGqMA==",
         "dependencies": {
           "Companion.Launcher.Core": "0.21.0"
         }
@@ -21,7 +21,7 @@
         "type": "Direct",
         "requested": "[0.21.0, 0.21.0]",
         "resolved": "0.21.0",
-        "contentHash": "Ljuf+CO0nUJTDNXXGifu6EYoO71DBjB795P8LZ768Va9GAGJ3EvQKcoGNB3s6Wl4NqcGarKEauEsApehR8n6bA==",
+        "contentHash": "ve71PY+CeJFmznVjKONFFxmsM8Au13D1KB6TN+I+1NN/rE+q1sFjM8RcHTrHIs1Ea4fLldDmgkvU89v4jNmeXw==",
         "dependencies": {
           "Companion.Launcher.Core": "0.21.0"
         }
@@ -30,13 +30,13 @@
         "type": "Direct",
         "requested": "[0.21.0, 0.21.0]",
         "resolved": "0.21.0",
-        "contentHash": "bIbeJt7wf8ZYNtuKnX2e4B+id7obrBB1WEfu5xWu6BzMQ3ECLgBhePkDL/whX3g8mUDjqzK/ROCUN/NTjo0EDA=="
+        "contentHash": "A0+5XnHzZoO1IJ0jVcM/71IXzA+I1yg2Qtl/WFOVYfoTCe8lDRgy5U3j05yg/Fx96WVYqiGhOojPNMJjMsMhfw=="
       },
       "Companion.Launcher.Windows": {
         "type": "Direct",
         "requested": "[0.21.0, 0.21.0]",
         "resolved": "0.21.0",
-        "contentHash": "vC7dvMmPNGBHH1Z21cdyrPW8VjSw21xGYrN25drztV5472wFyUMizIR+OhGxlzwIPlW0mr79ezOgWcsfINH8xQ==",
+        "contentHash": "o2FC9Xwh6RYTnYtOczfZt41okPWJuPivchhdC9e6htmUO7Av6sMrg3o+Qk8i17geZuLPlvuC3Mrj2tcRTsLAQg==",
         "dependencies": {
           "Companion.Launcher.Core": "0.21.0",
           "Companion.Launcher.Input": "0.21.0",
@@ -49,7 +49,7 @@
       "Companion.Launcher.Languages": {
         "type": "Transitive",
         "resolved": "0.21.0",
-        "contentHash": "SXjwveBIVJsKsW+B091moapsKF4Cie+xhAcq4CYX/oXo1jgpnJaTFenwJg0s/U5L2dyIxxH7T+AoiGyMO31iIQ==",
+        "contentHash": "/HEbC6WpHhJSogQ73LA7Yh13aIHpUwGscBEBMP+mFnl29qJf2JG1QMx4rOYuMglImk88DMWjJVDTtK5BfhuraA==",
         "dependencies": {
           "Companion.Launcher.Core": "0.21.0"
         }
@@ -57,7 +57,7 @@
       "Companion.Launcher.Music": {
         "type": "Transitive",
         "resolved": "0.21.0",
-        "contentHash": "SiOuZpbcdgaAoC/d3sal992oBDZlnucEPCreCa/utPtsXChG9AEoqHP2TiE2PkmSo+gapcpTUqaq3B362X4rVg==",
+        "contentHash": "fXqvP4KuMEVDaJr90DQv4P77eVbXCexYrMsxYeW4TY6n61LQ5mpLeUzy2Uk9yVhAc0PActHvvhnDNYcU/S0avA==",
         "dependencies": {
           "Companion.Launcher.Core": "0.21.0"
         }
