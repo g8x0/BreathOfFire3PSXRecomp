@@ -288,6 +288,13 @@ void paint(int fb_w, int fb_h) {
     m.px.assign((size_t)m.w * m.h, kShade);
     box.w = std::min(m.w - 8, 440); box.x = (m.w - box.w) / 2;
     const int x = box.x, w = box.w, left = x + 14, right = x + w - 14;
+#if defined(__ANDROID__)
+    const bool touch = !m.pad;
+#else
+    const bool touch = false;
+#endif
+    /* On a narrow screen the direction pad and the Back button lie over the lower corners: the text there keeps between them. */
+    const int text_left = touch ? std::max(left, 104) : left, text_right = touch ? std::min(right, m.w - 112) : right;
     for (int j = 0; j < m.h; ++j) std::fill_n(m.px.begin() + (size_t)j * m.w + x, w, j < 30 || j >= m.h - kFoot ? kBar : kPanel);
     fill(x, 0, 1, m.h, kStoneDark); fill(x + 1, 0, 1, m.h, kStone); fill(x + w - 2, 0, 1, m.h, kStone); fill(x + w - 1, 0, 1, m.h, kStoneDark);
     write(left, 8, "SETTINGS", kGold, 2);
@@ -326,7 +333,7 @@ void paint(int fb_w, int fb_h) {
     fill(x + 2, 50, w - 4, 1, kStoneDark);
     /* rows */
     const bool slots = m.page == slots_page();
-    const int help_h = slots ? kThumbH + 12 : kHelp;
+    const int help_h = slots ? kThumbH + 12 : touch ? kHelp + 12 : kHelp;
     m.shown = std::max(1, (m.h - kHead - kFoot - help_h - 6) / kRowHeight);
     if (m.row < m.top) m.top = m.row;
     if (m.row >= m.top + m.shown) m.top = m.row - m.shown + 1;
@@ -357,33 +364,28 @@ void paint(int fb_w, int fb_h) {
             m.thumb_slot = m.row;
             if (!m.host->state_thumb(m.row, m.thumb.data(), kThumbW, kThumbH)) m.thumb.clear();
         }
-        fill(left, y, kThumbW, kThumbH, kBar);
+        fill(text_left, y, kThumbW, kThumbH, kBar);
         for (int j = 0; j < kThumbH && !m.thumb.empty(); ++j)
             for (int i = 0; i < kThumbW; ++i) {
                 const unsigned p = m.thumb[j * kThumbW + i];
-                if (y + j < m.h && left + i < m.w) m.px[(size_t)(y + j) * m.w + left + i] = rgba(p >> 16 & 255, p >> 8 & 255, p & 255);
+                if (y + j < m.h && text_left + i < m.w) m.px[(size_t)(y + j) * m.w + text_left + i] = rgba(p >> 16 & 255, p >> 8 & 255, p & 255);
             }
-        if (m.thumb.empty()) write(left + (kThumbW - 40) / 2, y + (kThumbH - 8) / 2, "Empty", kDim);
+        if (m.thumb.empty()) write(text_left + (kThumbW - 40) / 2, y + (kThumbH - 8) / 2, "Empty", kDim);
         int ty = y;
-        for (const auto &line : wrap(m.host->state_available() ? "A save state keeps the exact moment. The game's own saves at the diary are safer to keep for long." : "Save states are not available right now.", (right - left - kThumbW - 12) / 8))
-            { write(left + kThumbW + 12, ty, line, kText); ty += 11; }
-        if (!m.note.empty()) for (const auto &line : wrap(m.note, (right - left - kThumbW - 12) / 8)) { write(left + kThumbW + 12, ty + 8, line, kGold); ty += 9; }
+        for (const auto &line : wrap(m.host->state_available() ? "A save state keeps the exact moment. The game's own saves at the diary are safer to keep for long." : "Save states are not available right now.", (right - text_left - kThumbW - 12) / 8))
+            { write(text_left + kThumbW + 12, ty, line, kText); ty += 11; }
+        if (!m.note.empty()) for (const auto &line : wrap(m.note, (right - text_left - kThumbW - 12) / 8)) { write(text_left + kThumbW + 12, ty + 8, line, kGold); ty += 9; }
     } else if (!m.rows.empty()) {
         const Row &r = m.rows[m.row];
         std::string help = r.help;
         if (r.option && bof3_hack_blocks(r.option)) help = std::string("Not with ") + bof3_hack_name() + (bof3_rando_on() && r.option->clash == 2 ? "." : r.option->clash == 1 ? ", which brings its own changes." : ": only for the original English game.");
         else if (r.option && !r.live) help = std::string("Needs \"") + bof3_option_find(r.option->when)->label + "\". " + help;
         int ty = y;
-        for (const auto &line : wrap(help, (right - left) / 8)) { if (ty + 8 < m.h - kFoot) write(left, ty, line, kText); ty += 11; }
-        if (!m.note.empty()) write(left, m.h - kFoot - 11, m.note, kGold);
+        for (const auto &line : wrap(help, (text_right - text_left) / 8)) { if (ty + 8 < m.h - kFoot) write(text_left, ty, line, kText); ty += 11; }
+        if (!m.note.empty()) write(text_left, m.h - kFoot - 11, m.note, kGold);
     }
     /* foot */
     fill(x + 2, m.h - kFoot, w - 4, 1, kStoneDark);
-#if defined(__ANDROID__)
-    const bool touch = !m.pad;
-#else
-    const bool touch = false;
-#endif
     const std::string foot = touch ? (slots ? "Tap: load   Save: save here   Back: close" : "Tap a line to change it, or use the buttons") : m.pad ? (slots ? "A: load   X: save   L1/R1: page   B: back" : "D-pad: choose   L1/R1: page   B: back") : slots ? "Enter: load   S: save   Q/E: page   Esc: back" : "Arrows: choose   Q/E: page   Esc: back";
     write(left, m.h - kFoot + 8, foot, kDim);
     /* signing in */
