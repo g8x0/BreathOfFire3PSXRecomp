@@ -4,7 +4,8 @@ one over, finds the way shut without it, and goes on once it came.
     python tools/test/ap/story_test.py GAME.exe DISC.cue WORK 1:STATE 2:STATE 3:STATE 4:STATE [--early] [--port 38290]
 
 1 Passport, 2 Guild Letter, 3 New Passport, 4 Sea Charts; the state is one from a little before that point, made by the
-robot (tools/robot). With --early the item is sent first and has to wait for its point in the story."""
+robot (tools/robot). With --early the item is sent first and has to wait for its point in the story. goal:STATE plays from
+the hall before the station's garden to the ending: only the last fight may count as the goal."""
 from __future__ import annotations
 
 import argparse
@@ -84,6 +85,24 @@ def one(n: int, state: str, early: bool) -> None:
     room.stop()
 
 
+def goal(state: str) -> None:
+    guide = json.loads((Path(T.__file__).parents[2] / "robot/story.json").read_text(encoding="utf-8"))["guide"]
+    rest = guide[next(i for i, step in enumerate(guide) if step.get("do") == "shells"):]
+    print(f"The goal, from {state}", flush=True)
+    room = Room()
+    with Game(state=state) as g:
+        g.cheat = True
+        party = list(g.read(0x80144F5A, 3))
+        if not {4, 5} <= set(party):                        # Rei and Momo have to open the way
+            g.party(party[0], 5, 4)
+        g.said("connected as Ryu")
+        check("the last fight is reached", play(g, rest, 1500, lambda: g.u16(AREA) == 198), g.been[-6:])
+        check("no goal before it", not room.has("status 30"))
+        check("the ending is reached", play(g, rest, 600, lambda: g.u16(AREA) == 199), g.been[-6:])
+        check("the goal is told", g.soon(lambda: room.has("status 30")) and g.said("Your goal is complete"))
+    room.stop()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ("exe", "disc", "work"):
@@ -99,7 +118,7 @@ def main() -> None:
         for item in a.items:
             n, _, state = item.partition(":")
             try:
-                one(int(n), state, a.early)
+                goal(state) if n == "goal" else one(int(n), state, a.early)
             except Exception as error:  # noqa: BLE001
                 check(f"item {n} runs to its end", False, repr(error))
             for p in T.STARTED:

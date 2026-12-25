@@ -254,24 +254,6 @@ def saves() -> None:
     room.stop()
 
 
-def goal() -> None:
-    """Winning the last battle is the goal; winning another one is not."""
-    room = Room()
-    with Game(state=A.fight or A.state) as g:
-        g.cheat = True
-        g.said("connected as Ryu")
-        if A.fight:
-            check("an ordinary battle: it starts", g.random_battle(200) and g.fight())
-            check("  it is not the goal", not g.soon(lambda: room.has("status 30"), 4))
-        g.warp(198, 20, 20)
-        g.battle("myria")
-        check("the last battle: it starts", g.until(lambda: g.u16(MODE) == 5, 900), g.u16(MODE))
-        g.fight()
-        check("  the goal is told", g.soon(lambda: room.has("status 30")))
-        check("  and said", g.said("Your goal is complete"))
-    room.stop()
-
-
 def off() -> None:
     """Off, everything is the game's own again."""
     with Game(on=False) as g:
@@ -358,7 +340,7 @@ def main() -> None:
     A.exe, A.disc, A.work = (str(Path(p).resolve()) for p in (A.exe, A.disc, A.work))
     os.environ["PSX_X_STATE_ALLOW_PROFILE_MISMATCH"] = "1"        # states of an earlier build are good enough here
     with settings():
-        for f in [globals()[n] for n in A.scenario] or [items, saves, goal, off, refused] + [death] * bool(A.fight):
+        for f in [globals()[n] for n in A.scenario] or [items, saves, off, refused] + [death] * bool(A.fight):
             print(f"{f.__name__}: {f.__doc__}", flush=True)
             try:
                 f()

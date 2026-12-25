@@ -114,7 +114,8 @@ class Room:
             await ws.send(json.dumps([{"cmd": "DataPackage", "data": {"games": games}}]))
         elif cmd == "Connect":
             error = ("InvalidPassword" if (p.get("password") or "") != self.a.password else
-                     "InvalidSlot" if p["name"] not in (n for n, *_ in self.players) else "InvalidGame" if p["game"] != GAME else None)
+                     "InvalidSlot" if p["name"] not in (n for n, *_ in self.players) else
+                     "InvalidGame" if (p["name"], p["game"]) not in ((n, g) for n, g, *_ in self.players) else None)
             self.say("connect", p["name"], error or "ok", "handling", p["items_handling"], "tags", *p["tags"])
             if error:
                 await ws.send(json.dumps([{"cmd": "ConnectionRefused", "errors": [error]}]))

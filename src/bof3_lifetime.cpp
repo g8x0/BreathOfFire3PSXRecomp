@@ -126,7 +126,7 @@ struct Fight {
 } s_fight;
 
 void fight_step() {
-    s_fight.number = psx_mod_read_byte(kNumber);
+    if (const int number = psx_mod_read_byte(kNumber)) s_fight.number = number;      /* the last fight clears it before its end */
     const uint8_t result = psx_mod_read_byte(kResult) & 3;
     if (!result) s_fight.fresh = true;                  /* until then it is how the last one ended */
     else if (s_fight.fresh) { s_fight.result = result; s_fight.reward = std::max(s_fight.reward, psx_mod_read_word(kReward)); }

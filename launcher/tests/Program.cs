@@ -50,7 +50,7 @@ try
         foreach (var preset in adapter.Presets)
             foreach (var (id, value) in preset.Values)
                 Check(options.Find(id) is { } entry && OptionValidation.ValidateValue(entry.Row, value) is null, $"preset {preset.Id}: {id} is in options.json with this value");
-        Check(adapter.Presets[0].Values.Count == listed.Count && adapter.Presets[1].Values.Count == 4, "two presets");
+        Check(adapter.Presets[0].Values.Count == listed.Count && adapter.Presets[1].Values.Count == 5, "two presets");
         // Setting everything Enhanced sets leaves none of its rows greyed out.
         var all = options.All.ToDictionary(entry => entry.Id, entry => entry.Row.DefaultValue);
         foreach (var (id, value) in adapter.Presets[1].Values) all[id] = value;

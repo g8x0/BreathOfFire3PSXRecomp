@@ -11,7 +11,12 @@
 #include <fstream>
 #include <string>
 
-extern "C" void gl_renderer_set_post_shader(const char *path);    /* the toolkit's gpu_gl_renderer.h */
+extern "C" {                                                      /* the toolkit's gpu_gl_renderer.h */
+void gl_renderer_set_post_shader(const char *path);
+void gl_renderer_set_pgxp_depth(int on);
+void gl_renderer_set_pgxp_seam(int mode);
+int gl_renderer_get_pgxp_seam(void);
+}
 
 namespace {
 
