@@ -181,7 +181,7 @@ Changes show at once. The menu has nearly everything the launcher has; choosing 
 
 ### Saving and time
 
-- **Twelve save states** with pictures, anywhere. The game's own saves on the memory card work as always and are the ones to keep for long.
+- **Twelve save states** with pictures, anywhere, made to keep working when you update the game. The game's own saves on the memory card work as always and are the ones to keep for long.
 - **Rewind** and **fast-forward** (1.5x to 5x).
 - **Speedrun timer** with splits at every boss, and **lifetime numbers** for each save ([docs/STATS.md](docs/STATS.md)).
 - **Your saves are backed up** by the launcher before each session.
