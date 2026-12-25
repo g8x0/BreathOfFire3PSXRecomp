@@ -34,11 +34,12 @@ If something goes wrong, please [open an issue](https://github.com/rages4calm/Br
 - [RetroAchievements](docs/RETROACHIEVEMENTS.md) in Casual mode (new: not yet proven with a real unlock)
 - [Picture packs](docs/PICTURES.md) and [music packs](docs/MUSIC.md) made by players, and a jukebox with every song of the game
 - [Randomizer](docs/RANDOMIZER.md): chests, hiding places, shops, enemy drops, dragon genes, spells, lessons, enemy groups and music, each with its own switch. Story items never move, so every seed can be finished
+- [Archipelago](docs/ARCHIPELAGO.md) built in: share the items of chests, hiding places, dragon genes and four story items with players of other games
 - Clearer descriptions, treasure hints, help with the minigames, studying with masters from the menu
 
 ## Planned
 
-- Archipelago, and an Android version
+- An Android version with buttons on the screen. It starts and plays in an emulator; nobody has tried it on a real phone yet
 
 It plays like the original until you turn something on. Every option is in the Breath of Fire III Companion launcher and in the in-game menu.
 

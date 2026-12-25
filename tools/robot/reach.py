@@ -5,7 +5,8 @@
 The robot walks through every door it can get to, from a saved state on, and looks which places it could stand next to.
 A door that starts a scene is noted and not taken. The places are read from the area data in memory (chests, and the
 search points of the setup stream). --without takes a story item (its number) out of the bag first: what is left is where
-somebody can go who still lacks it. One line per map goes to WORK/reach-STATE.jsonl; Archipelago's logic is made from it.
+somebody can go who still lacks it. --at AREA,X,Y begins in another place at the same point of the story, for ways the robot
+does not take by itself (the travel machines, ships). One line per map goes to WORK/reach-STATE.jsonl; Archipelago's logic is made from it.
 """
 import argparse
 import json
@@ -50,8 +51,9 @@ def main():
     args.add_argument("game"); args.add_argument("disc"); args.add_argument("work"); args.add_argument("state")
     args.add_argument("--minutes", type=float, default=30)
     args.add_argument("--without", type=int, default=0)
+    args.add_argument("--at", default="", metavar="AREA,X,Y")
     a = args.parse_args()
-    a.name = a.state + (f"-no{a.without}" if a.without else "")
+    a.name = a.state + (f"-no{a.without}" if a.without else "") + (f"-at{a.at.split(',')[0]}" if a.at else "")
     os.environ["PSX_X_STATE_ALLOW_PROFILE_MISMATCH"] = "1"
     end, seen, found, doors = time.time() + 60 * a.minutes, {}, {}, set()
     out = open(os.path.join(a.work, f"reach-{a.name}.jsonl"), "w", encoding="utf-8")
@@ -64,6 +66,10 @@ def main():
         for i in range(32):
             if a.without and g.u8(VITAL + i) == a.without:
                 g.w8(VITAL + i, 0)
+        if a.at:
+            if not g.warp(*map(int, a.at.split(","))):
+                raise SystemExit("could not go to " + a.at)
+            ready()
         story = g.flags()
 
         def arrive(name, came):

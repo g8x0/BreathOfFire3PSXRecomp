@@ -275,10 +275,11 @@ void scan() {
 }
 
 /* ---- items coming in */
-bool walking() {
+bool walking() {                                        /* or at the wheel of the ship, which is "member" 12 on the two sea maps */
     static int map = -1, still = 0;
     const int here = psx_mod_read_half(kArea), flags = psx_mod_read_half(kGame0 + 0x3C8), walk = psx_mod_read_half(kGame0 + 0x3CA);
-    if (psx_mod_read_half(kGameMode) != 2 || r8(kRequest) || walk & 0x1041 || flags & 0x100 || r8(kGame0 + 1) != 1 || here != map) {
+    if (psx_mod_read_half(kGameMode) != 2 || r8(kRequest) || walk & 0x1041 || flags & 0x100 || here != map
+        || (r8(kGame0 + 1) != 1 && !(r8(kGame0 + 1) == 12 && (here == 104 || here == 121)))) {
         map = here;
         still = 0;
         return false;
@@ -599,7 +600,7 @@ std::vector<Bof3GuideRow> bof3_ap_rows() {
         int places = 0, all = 0;
         for (const Place &p : s_places) if (in_room(p.kind, p.number)) { ++all; places += found(p); }
         const int came = Bof3ApNetReceivedCount();
-        rows.push_back({"Items taken", std::to_string(std::min(taken(), came)) + " of " + std::to_string(came), "They come one at a time while you can walk."});
+        rows.push_back({"Items taken", std::to_string(std::min(taken(), came)) + " of " + std::to_string(came), "They come one at a time while you can walk or sail."});
         rows.push_back({"Places searched", std::to_string(places) + " of " + std::to_string(all), "Chests, hiding places, dragon genes and story items."});
     }
     return rows;

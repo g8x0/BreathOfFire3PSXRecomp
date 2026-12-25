@@ -17,6 +17,7 @@ from pathlib import Path
 import ap_test as T
 from ap_test import BLOCK, KEY, Game, Room, check
 from explore import Explorer
+from minigames import afloat
 
 ITEM = {1: 4, 2: 5, 3: 4, 4: 10}
 NAME = {1: "Passport", 2: "Guild Letter", 3: "New Passport", 4: "Sea Charts"}
@@ -38,7 +39,7 @@ def play(g: Game, guide: list, seconds: float, done) -> bool:
     end = time.time() + seconds
     while time.time() < end and not done():
         try:
-            robot.play(min(20.0, end - time.time()), done=lambda _g: done())
+            robot.play(time.time() - robot.start + min(20.0, end - time.time()), done=lambda _g: done())     # its clock runs from the start
         except T.Stuck as error:
             print("    stuck:", str(error)[:100])
             break
@@ -68,9 +69,10 @@ def one(n: int, state: str, early: bool) -> None:
             play(g, rest, 60, lambda: g.u16(AREA) in BEHIND[n])
             check("the way is shut", not set(BEHIND[n]) & set([*g.been, g.u16(AREA)]), g.been)
             end = time.time() + 30
-            while not g.state()["free"] and time.time() < end:      # a message may be on the screen: it has to go when the player confirms
+            moves = lambda: g.state()["free"] or afloat(g)  # noqa: E731
+            while not moves() and time.time() < end:      # a message may be on the screen: it has to go when the player confirms
                 g.tap("CROSS", 4, 30)
-            check("and the player can walk about", g.state()["free"], g.state())
+            check("and the player can walk about, or steer the ship", moves(), g.state())
             room.order(f"send {0x600 + n}")
             check("it comes", g.soon(lambda: ITEM[n] in g.vital(), 30), g.vital())
         check("one, and no old passport beside a new one", g.vital().count(ITEM[n]) == 1 and not (n == 3 and 14 in g.vital()), g.vital())
