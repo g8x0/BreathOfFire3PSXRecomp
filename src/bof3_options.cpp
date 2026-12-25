@@ -204,6 +204,8 @@ void keep_log() {
 struct FirstSettings {
     FirstSettings() {
         keep_log();
+        std::error_code ignored;                /* where packs go, there to be found */
+        for (const char *name : {"pictures", "music"}) std::filesystem::create_directories(std::filesystem::u8path(bof3_folder()) / name, ignored);
         const std::string path = std::string(bof3_folder()) + "settings.toml";
         if (std::ifstream(path).good()) return;
         std::map<std::string, std::string> sections;
