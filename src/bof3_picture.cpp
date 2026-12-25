@@ -504,9 +504,68 @@ int draw_list(CPUState *cpu) {
     return 0;
 }
 
+/* A closed window of the menus waits right beside the old picture, where a wide one would show its edge. The game draws its
+ * windows one by one here: what lies wholly beyond the old picture moves out of the wide one too. */
+constexpr uint32_t kPanels = 0x80158C80, kPanelTasks = 0x80148330, kPanelNow = 0x80148648, kPanelLayer = 0x8014864C;
+constexpr uint32_t kPanelHandlers = 0x80149B0C, kPacketCursor = 0x8014598C, kPanelSize = 0x24, kPanelCount = 22;
+
+/* Every corner of the packets from first to end, by a visitor (address of its x, width to its right). A packet can hold
+ * several commands: a letter is often a change of mode with the sprite behind it. */
+template <class Visit> void corners(uint32_t first, uint32_t end, Visit visit) {
+    for (uint32_t at = first; at < end;) {
+        const uint32_t next = at + 4 + (psx_mod_read_word(at) >> 24) * 4;
+        for (uint32_t c = at + 4; c < next;) {
+            const uint32_t kind = psx_mod_read_byte(c + 3);
+            if (kind >= 0x20 && kind < 0x40) {
+                const uint32_t step = 4 + (kind & 4) + (kind & 0x10 ? 4 : 0), count = kind & 8 ? 4 : 3;
+                for (uint32_t i = 0; i < count; ++i) visit(c + 4 + i * step, 0);
+                c += count * step + (kind & 0x10 ? 0 : 4);
+            } else if (kind >= 0x40 && kind < 0x60) {
+                const uint32_t step = kind & 0x10 ? 8 : 4;
+                uint32_t left = kind & 8 ? 256 : 2;
+                for (c += 4; c < next && left; --left, c += step) {
+                    if ((psx_mod_read_word(c) & 0xF000F000u) == 0x50005000u) break;      /* the end of a longer line */
+                    visit(c, 0);
+                }
+                c = kind & 8 ? next : kind & 0x10 ? c - 4 : c;
+            } else if (kind >= 0x60 && kind < 0x80) {
+                const uint32_t size = kind >> 3 & 3, more = c + 8 + (kind & 4);
+                visit(c + 4, size == 0 ? (int32_t)psx_mod_read_half(more) : size == 1 ? 1 : size == 2 ? 8 : 16);
+                c = more + (size == 0 ? 4 : 0);
+            } else c += 4;
+        }
+        at = next;
+    }
+}
+
+int draw_panels(CPUState *cpu) {
+    const int32_t wide = psx_mod_widescreen_view_x_margin();
+    if (wide <= 0 || !map_on_screen()) return 0;
+    for (uint32_t layer = psx_mod_read_byte(kPanelLayer); layer < 3; ++layer)
+        for (uint32_t i = 0, task = kPanelTasks; i < kPanelCount; ++i, task += kPanelSize) {
+            if (!psx_mod_read_byte(task) || psx_mod_read_byte(task + 15) != layer) continue;
+            psx_mod_write_word(kPanelNow, task);
+            const uint32_t first = psx_mod_read_word(kPacketCursor);
+            psx_mod_call_guest(cpu, psx_mod_read_word(kPanelHandlers + 4 * psx_mod_read_byte(task + 1)), kPanels + 0xDC, 0, 0, 0, 0);
+            const uint32_t end = psx_mod_read_word(kPacketCursor);
+            if (end <= first || end - first > 0x9000) continue;
+            int32_t left = 0x7FFF, right = -0x7FFF;
+            corners(first, end, [&](uint32_t at, int32_t width) {
+                const int32_t x = (int16_t)psx_mod_read_half(at);
+                left = std::min(left, x);
+                right = std::max(right, x + width);
+            });
+            if (left > right || (left < 320 && right > 0)) continue;
+            const int32_t by = left >= 320 ? wide : -wide;
+            corners(first, end, [&](uint32_t at, int32_t) { psx_mod_write_half(at, (uint16_t)(psx_mod_read_half(at) + by)); });
+        }
+    return 1;
+}
+
 struct Register {
     Register() {
         func_override_add("bof3.wide.camera", kCameraUpdate, camera_update, FO_CREDIT_SELF);
+        func_override_add("bof3.wide.panels", kPanels, draw_panels, FO_CREDIT_SELF);
         func_override_add("bof3.wide.shapes", kDrawOTag, draw_list, FO_CREDIT_SELF);
         func_override_add("bof3.wide.tiles", kDrawRing, draw_ring, FO_CREDIT_SELF);
         func_override_add("bof3.wide.things", kDrawLayer, draw_layer, FO_CREDIT_SELF);
