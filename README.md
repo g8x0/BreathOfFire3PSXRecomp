@@ -288,7 +288,7 @@ interpreter, and the console's picture and sound chips are recreated in software
 **Can I use my save from an emulator or a real memory card?** Yes. Companion, **Tools**, **Memory card 1: use a card file**. It takes `.mcr`, `.mcd`, `.mc`, `.srm`, `.gme` and `.vmp`. **Save
 a copy** does the opposite. Save states from emulators don't work.
 
-**My save state says "From another version, does not load."** A save state is the exact memory of one version of the program. The saves you make at a diary always work, so make one before you update.
+**Do my save states still work after an update?** Usually, yes. Now and then an update changes how the game works inside, and then the slot says **"From another version, does not load."** The saves you make at a diary always work, so make one before you update.
 
 **I switched on the randomizer, a hack or a room, and my saves are gone.** They are safe. Each of these has saves of its own. Switch it off and yours are back.
 
