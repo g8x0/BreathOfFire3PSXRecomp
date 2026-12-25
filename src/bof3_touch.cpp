@@ -79,7 +79,7 @@ namespace {
 int state_word() {
     int s = s_state;
     if (SDL_GetTicks() - s_seen > 1000) s = UNKNOWN;                          /* a movie, or the game is starting */
-    if (psx_savestate_menu_is_open()) s = STATES;
+    if (psx_savestate_menu_is_open() || bof3_menu_on_saves()) s = STATES;
     else if (bof3_menu_is_open() || psx_rewind_is_open()) s = PANEL;
 #if defined(PSX_SDL3)
     const bool pad = SDL_HasGamepad();

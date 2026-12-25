@@ -100,6 +100,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
     {
         ["video.internal_resolution"] = OptionValue.From("4x"), ["video.antialiasing_mode"] = OptionValue.From("fxaa"),
         ["video.geometry_correction"] = OptionValue.From(true), ["video.perspective_texturing"] = OptionValue.From(true),
+        ["screen.gaps"] = OptionValue.From(true),
     };
     public IReadOnlyList<OptionPreset> Presets => new[]
     {

@@ -45,6 +45,17 @@ internal static class Program
                 // As Android's picker: a name and a stream, no path.
                 PickItem = kind => { picked.Add(kind); return kind == "option:" + GameAdapter.DiscId ? new PickedFile(Path.GetFileName(next), null, _ => Task.FromResult<Stream>(File.OpenRead(next))) : null; },
             };
+            // Every shape a player may hold: the page has to come to rest, or the app takes no touch at all.
+            foreach (var (wide, high) in new[] { (360, 640), (915, 412), (1067, 576), (1280, 800), (800, 1280) })
+            {
+                using var stuck = new Timer(_ => { Console.WriteLine($"FAIL: the launcher never comes to rest at {wide} x {high}"); Environment.Exit(2); }, null, 15000, Timeout.Infinite);
+                var shape = new Window { Width = wide, Height = high, Content = new CompanionView(new LauncherController(Adapter()), launches) };
+                shape.Show();
+                for (var i = 0; i < 60; i++) { Pump(); Thread.Sleep(10); }
+                if (Environment.GetEnvironmentVariable("BOF3_PICTURES") is { Length: > 0 } where) shape.CaptureRenderedFrame()?.Save(Path.Combine(where, $"shape-{wide}x{high}.png"));
+                shape.Close();
+                Check(true, $"the launcher comes to rest at {wide} x {high}");
+            }
             var window = new Window { Width = 412, Height = 915, Content = view };
             window.Show(); Pump();
             Button? Find(string name) => window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Name == name);

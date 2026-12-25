@@ -109,7 +109,7 @@ final class TouchLayout {
             case MENU: return id != Y && id != START && id != FAST;
             case BATTLE: return id != Y;
             case PANEL: return id == PAD || id == A || id == B || id == L || id == R;      // L and R turn the pages
-            case STATES: return id == PAD || id == A || id == B || id == X;                // X saves
+            case STATES: return id == PAD || id == A || id == B || id == L || id == R || id == X;      // X saves
             default: return true;
         }
     }
@@ -124,8 +124,8 @@ final class TouchLayout {
             case B: return state == UNKNOWN ? "" : !walking(state) ? "Back" : run == RUN_ALWAYS ? "Walk" : "Run";
             case X: return walking(state) ? "Menu" : state == STATES ? "Save" : "";
             case Y: return state == FIELD ? "Action" : state == WORLD ? "About" : "";
-            case L: return state == PANEL ? "Page" : walking(state) ? "" : "L1";
-            case R: return state == PANEL ? "Page" : walking(state) ? "" : "R1";
+            case L: return ownPanel(state) ? "Page" : walking(state) ? "" : "L1";
+            case R: return ownPanel(state) ? "Page" : walking(state) ? "" : "R1";
             case START: return state == WORLD ? "Camp" : state == FIELD ? "" : state == BATTLE ? "SELECT" : "START";
             default: return "";
         }

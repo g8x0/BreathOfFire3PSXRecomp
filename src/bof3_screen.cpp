@@ -203,6 +203,13 @@ void bof3_screen_step() {
     if (seen == bof3_options_generation) return;
     seen = bof3_options_generation;
 
+    /* The toolkit widens each surface by a hair. Its depth buffer keeps the wider edge behind what lies in front. */
+    const bool gaps = !std::strcmp(bof3_option_get("screen.gaps"), "true");
+    if (gaps != (gl_renderer_get_pgxp_seam() != 0)) {
+        gl_renderer_set_pgxp_depth(gaps);
+        gl_renderer_set_pgxp_seam(gaps);
+    }
+
     Chain chain;
     chain.folder = std::string(bof3_folder()) + "screen/";
     const std::string colours = bof3_option_get("screen.colours"), look = bof3_option_get("screen.look");

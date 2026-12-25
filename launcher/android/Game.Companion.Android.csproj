@@ -43,7 +43,9 @@
     <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.Updates" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.Android" Version="[$(KitAndroidVersion)]" />
-    <PackageReference Include="Avalonia.Android" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Android" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.6" />
   </ItemGroup>
   <ItemGroup>
     <AndroidJavaSource Remove="**/*.java" />

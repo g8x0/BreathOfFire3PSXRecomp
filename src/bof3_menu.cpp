@@ -23,6 +23,7 @@
 #include "bof3_rando.h"
 #include "bof3_touch.h"
 #include "bof3_voice.h"
+#include "host_keymap.h"
 #include "psx_menu_host.h"
 #include "psx_sdl.h"
 #if defined(PSX_SDL3)
@@ -583,6 +584,7 @@ Act from_key(int key) {
 #define KEY_OF(e) ((int)(e)->key.key)
 #define KEY_MOD(e) ((e)->key.mod)
 #define KEY_REPEAT(e) ((e)->key.repeat)
+#define KEY_SCAN(e) ((int)(e)->key.scancode)
 #define PAD_BUTTON(e) ((int)(e)->gbutton.button)
 #define PAD_AXIS(e) ((int)(e)->gaxis.axis)
 #define PAD_VALUE(e) ((int)(e)->gaxis.value)
@@ -597,6 +599,7 @@ enum { B_SOUTH = SDL_GAMEPAD_BUTTON_SOUTH, B_EAST = SDL_GAMEPAD_BUTTON_EAST, B_W
 #define KEY_OF(e) ((int)(e)->key.keysym.sym)
 #define KEY_MOD(e) ((e)->key.keysym.mod)
 #define KEY_REPEAT(e) ((e)->key.repeat)
+#define KEY_SCAN(e) ((int)(e)->key.keysym.scancode)
 #define PAD_BUTTON(e) ((int)(e)->cbutton.button)
 #define PAD_AXIS(e) ((int)(e)->caxis.axis)
 #define PAD_VALUE(e) ((int)(e)->caxis.value)
@@ -642,6 +645,10 @@ void click(float px, float py, bool press) {
     else if (press) act(m.rows[m.row].kind == Row::OPTION && x < box.x + box.w - 14 - 8 * ((int)m.rows[m.row].value.size() + 2) && x > box.x + box.w / 2 ? LEFT : OK);
 }
 
+/* The save state key (F7 unless the player chose another) goes straight to the saves, and closes them again. */
+bool saves_key(const SDL_Event *e) {
+    return e->type == SDL_KEYDOWN && !KEY_REPEAT(e) && host_keymap_match_event(HOST_KEYMAP_SAVE_STATE_MENU, KEY_OF(e), KEY_SCAN(e), (int)KEY_MOD(e));
+}
 int on_event(void *, const void *raw) {
     const SDL_Event *e = static_cast<const SDL_Event *>(raw);
     std::lock_guard<std::mutex> lock(m.mutex);
@@ -654,10 +661,11 @@ int on_event(void *, const void *raw) {
     if (!m.open) {
         if (e->type == SDL_MOUSEWHEEL) bof3_mouse_wheel(e->wheel.y > 0 ? 1 : e->wheel.y < 0 ? -1 : 0);
         const bool key = e->type == SDL_KEYDOWN && !KEY_REPEAT(e) && KEY_OF(e) == SDLK_ESCAPE;
-        const bool pad = e->type == PAD_DOWN && (PAD_BUTTON(e) == B_GUIDE || (l3 && r3));
-        if ((!key && !pad) || psx_savestate_menu_is_open()) return 0;
+        const bool pad = e->type == PAD_DOWN && (PAD_BUTTON(e) == B_GUIDE || (l3 && r3)), saves = saves_key(e);
+        if ((!key && !pad && !saves) || psx_savestate_menu_is_open()) return 0;
         m.pad = pad;
         show(true);
+        if (saves) go_page(slots_page());
         return 1;
     }
     const bool from_controller = e->type == PAD_DOWN || (e->type == PAD_MOVE && std::abs(PAD_VALUE(e)) > 18000);
@@ -678,6 +686,7 @@ int on_event(void *, const void *raw) {
             else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) typed_done();
             return 1;
         }
+        if (saves_key(e)) { if (m.page == slots_page()) show(false); else go_page(slots_page()); return 1; }
         const Act a = from_key(KEY_OF(e));
         if (a != NONE && !(KEY_REPEAT(e) && (a == OK || a == BACK || a == SAVE))) act(a);
         return 1;
@@ -970,6 +979,7 @@ const int g_registered = psx_menu_set_provider(&kProvider);
 }  // namespace
 
 int bof3_menu_is_open(void) { return m.open; }
+int bof3_menu_on_saves(void) { std::lock_guard<std::mutex> lock(m.mutex); return m.open && m.page == slots_page() && m.question.empty(); }
 int bof3_menu_is_ready(void) { std::lock_guard<std::mutex> lock(m.mutex); return m.host != nullptr; }
 void bof3_menu_pause(void) {
     std::lock_guard<std::mutex> lock(m.mutex);

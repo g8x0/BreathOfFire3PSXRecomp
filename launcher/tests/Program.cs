@@ -430,6 +430,14 @@ try
         var mute = await ArchipelagoTools.TestConnectionAsync("ws://127.0.0.1:" + port, "Ryu", "", TimeSpan.FromSeconds(1), CancellationToken.None);
         silent.Stop();
         Check(!mute.Ok && mute.Message.Contains("did not answer within 1 seconds"), "a server that never answers: " + mute.Message);
+        // With a room running (python tools/test/ap/room.py --port 38291 --dir FOLDER --password kipw) and BOF3_AP_ROOM=127.0.0.1:38291
+        if (Environment.GetEnvironmentVariable("BOF3_AP_ROOM") is { Length: > 0 } room)
+        {
+            Task<ArchipelagoTools.Outcome> Try(string slot, string password) => ArchipelagoTools.TestConnectionAsync(room, slot, password, TimeSpan.FromSeconds(8), CancellationToken.None);
+            var (right, wrong, nobody, other) = (await Try("Ryu", "kipw"), await Try("Ryu", "no"), await Try("Nobody", "kipw"), await Try("Pal", "kipw"));
+            Console.WriteLine($"{right.Message}\n{wrong.Message}\n{nobody.Message}\n{other.Message}");
+            Check(right.Ok && !wrong.Ok && !nobody.Ok && !other.Ok && new[] { right, wrong, nobody, other }.Select(o => o.Message).Distinct().Count() == 4, "a real room answers each case");
+        }
         var closed = await ArchipelagoTools.TestConnectionAsync("ws://127.0.0.1:" + port, "Ryu", "", TimeSpan.FromSeconds(5), CancellationToken.None);
         Check(!closed.Ok && closed.Message.StartsWith("Could not reach a room at 127.0.0.1:" + port), "a closed one: " + closed.Message);
         Check((await ArchipelagoTools.TestConnectionAsync("https://archipelago.gg/room/abc", "Ryu", "", TimeSpan.FromSeconds(5), CancellationToken.None)).Message.Contains("not a web page"), "a pasted link is explained, not tried");

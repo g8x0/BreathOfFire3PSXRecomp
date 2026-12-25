@@ -21,7 +21,9 @@
     <PackageReference Include="Companion.Launcher.Input" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.Updates" Version="[0.21.0]" />
     <PackageReference Include="Companion.Launcher.RetroAchievements" Version="[0.21.0]" />
-    <PackageReference Include="Avalonia.Headless" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Skia" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Headless" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Skia" Version="12.1.6" />
   </ItemGroup>
 </Project>

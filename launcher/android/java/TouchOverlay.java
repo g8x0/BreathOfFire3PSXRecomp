@@ -332,6 +332,8 @@ final class TouchOverlay extends View {
 
     /** Leaves the panel first, so the key reaches a running game. */
     private void command(int key) { closePanel(); game.tapKey(key); }
+    /** The engine only takes this one once the game goes on again; while it stands still the key would be lost. */
+    private void rewind() { closePanel(); postDelayed(() -> game.tapKey(KeyEvent.KEYCODE_F8), 200); }
 
     private void row(String title, String value, Runnable action) { row(title, value, action, false); }
     private void row(String title, String value, Runnable action, boolean strong) {
@@ -347,7 +349,7 @@ final class TouchOverlay extends View {
             row("Resume", null, this::closePanel, true);
             row("Settings", null, () -> command(KeyEvent.KEYCODE_ESCAPE));
             row("Save states", null, () -> command(KeyEvent.KEYCODE_F7));
-            row("Rewind", null, () -> command(KeyEvent.KEYCODE_F8));
+            row("Rewind", null, this::rewind);
             row("Start button", null, () -> { closePanel(); startUntil = SystemClock.uptimeMillis() + 120; send(); });
             row("Select button", null, () -> { closePanel(); selectUntil = SystemClock.uptimeMillis() + 120; send(); });
             row("Touch controls", null, () -> { options = true; buildPanel(); invalidate(); });
