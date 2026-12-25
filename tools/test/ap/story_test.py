@@ -4,8 +4,8 @@ one over, finds the way shut without it, and goes on once it came.
     python tools/test/ap/story_test.py GAME.exe DISC.cue WORK 1:STATE 2:STATE 3:STATE 4:STATE [--early] [--port 38290]
 
 1 Passport, 2 Guild Letter, 3 New Passport, 4 Sea Charts; the state is one from a little before that point, made by the
-robot (tools/robot). With --early the item is sent first and has to wait for its point in the story. goal:STATE plays from
-the hall before the station's garden to the ending: only the last fight may count as the goal."""
+robot (tools/robot). With --early the item is sent first and has to wait for its point in the story. goal:STATE plays the
+end of the story, from the hall before the station's garden or later: only the last fight may count as the goal."""
 from __future__ import annotations
 
 import argparse
@@ -24,7 +24,7 @@ ITEM = {1: 4, 2: 5, 3: 4, 4: 10}
 NAME = {1: "Passport", 2: "Guild Letter", 3: "New Passport", 4: "Sea Charts"}
 BEHIND = {1: (60, 87, 57), 2: (102, 103), 3: (60, 87, 82), 4: (104, 105, 101)}      # maps on the other side
 NEXT = {1: "6.60", 2: "e35", 3: "9.36", 4: "11.14"}                                 # the step of the story that needs it
-AREA = 0x80143F00
+AREA, FLAGS = 0x80143F00, 0x801448D8 + 0x5B0
 
 
 def play(g: Game, guide: list, seconds: float, done) -> bool:
@@ -87,17 +87,22 @@ def one(n: int, state: str, early: bool) -> None:
 
 def goal(state: str) -> None:
     guide = json.loads((Path(T.__file__).parents[2] / "robot/story.json").read_text(encoding="utf-8"))["guide"]
-    rest = guide[next(i for i, step in enumerate(guide) if step.get("do") == "shells"):]
     print(f"The goal, from {state}", flush=True)
     room = Room()
     with Game(state=state) as g:
         g.cheat = True
+        done = lambda flag: g.u8(FLAGS + 8 * int(flag.split(".")[0]) + int(flag.split(".")[1]) // 8) >> int(flag.split(".")[1]) % 8 & 1  # noqa: E731
+        rest = guide[next(i for i, step in enumerate(guide) if step.get("do") == "shells"):]
+        while "flag" not in rest[0] or done(rest[0]["flag"]):
+            rest = rest[1:]
         party = list(g.read(0x80144F5A, 3))
-        if not {4, 5} <= set(party):                        # Rei and Momo have to open the way
+        if rest[0].get("flag") == "20.121" and not {4, 5} <= set(party):                        # Rei and Momo have to open the way
             g.party(party[0], 5, 4)
         g.said("connected as Ryu")
-        check("the last fight is reached", play(g, rest, 1500, lambda: g.u16(AREA) == 198), g.been[-6:])
+        check("the story comes to the last fight", play(g, rest, 1500, lambda: done("15.16")), g.been[-6:])
         check("no goal before it", not room.has("status 30"))
+        while "flag" not in rest[0] or done(rest[0]["flag"]):
+            rest = rest[1:]
         check("the ending is reached", play(g, rest, 600, lambda: g.u16(AREA) == 199), g.been[-6:])
         check("the goal is told", g.soon(lambda: room.has("status 30")) and g.said("Your goal is complete"))
     room.stop()

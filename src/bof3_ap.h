@@ -13,7 +13,6 @@ std::string bof3_ap_start();
 bool bof3_ap_on();
 void bof3_ap_step();                                    /* every step of the game */
 void bof3_ap_field(CPUState *cpu);                      /* every step while walking around */
-void bof3_ap_fight(int number, bool won);              /* a battle is over */
 bool bof3_ap_place(bool hidden, int flag);              /* is this chest or hiding place one of the room's? */
 int bof3_ap_open(CPUState *cpu);                        /* opens a chest */
 int bof3_ap_gene_found(CPUState *cpu);

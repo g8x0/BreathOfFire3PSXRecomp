@@ -165,7 +165,6 @@ void fight_over() {
     const bool won = s_fight.result & 2, lost = !won && s_fight.result & 1;
     add(won ? WON : lost ? LOST : FLED, 1);
     if (won) add(EXP, s_fight.reward);
-    bof3_ap_fight(s_fight.number, won);
     if (won && s_fight.number) {
         add(BOSSES, 1);
         char event[16];

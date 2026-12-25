@@ -52,6 +52,7 @@ constexpr uint32_t kFrame6 = 0x801F7298, kTrigger9 = 0x801FC91C, kPassportCheck 
 constexpr uint32_t kUpdateField = 0x80197378, kGeneFound = 0x801A83DC;
 constexpr uint8_t BUSY = 2;                             /* a message is up */
 constexpr int kLastFight = 55;                          /* Myria */
+constexpr uint32_t kFight = 0x801462EA, kLastWon = kSave + 0x5B0 + 15 * 8 + 2;      /* story flag 15.19 in bit 3 */
 
 /* In the order of the story. `when` follows "It waits until". */
 struct Key { uint8_t id, item; const char *name, *when; };
@@ -483,6 +484,27 @@ struct Register {
         func_override_add("bof3.ap.game_over", kGameOver, game_over, FO_CREDIT_SELF);
     }
 } s_register;
+/* The goal is winning the last battle. The number of the battle is 0 again before it ends, so it is kept, and the story flag
+ * that the game sets for the victory counts too: with it a save from after the ending still tells the room. */
+void goal() {
+    static bool last = false, fresh = false;
+    if (s_goal || s_wrong_room) return;
+    bool won = false;
+    if (psx_mod_read_half(kGameMode) == 5) {
+        if (r8(kFight) == kLastFight && !last) { last = true; fresh = false; }
+        const int result = r8(kResult) & 3;
+        if (!result) fresh = true;                          /* until then it is how the battle before ended */
+        else won = last && fresh && result & 2;
+    } else {
+        last = false;
+        won = r32(kBlock) == kMagic && r8(kLastWon) >> 3 & 1;
+    }
+    if (!won) return;
+    s_goal = true;
+    Bof3ApNetGoal();
+    say(9000, "Your goal is complete");
+}
+
 }  // namespace
 
 bool bof3_ap_on() { return s_on; }
@@ -568,6 +590,7 @@ void bof3_ap_step() {
     connection();
     hints();
     deaths();
+    goal();
     const int mode = psx_mod_read_half(kGameMode);
     if (mode != 5 && s_death == 2) s_death = 0;
     if (!mode && r32(kBlock) == kMagic && !r32(kClock)) {       /* a new game, not a loaded one: not with the last one's numbers */
@@ -582,15 +605,6 @@ void bof3_ap_field(CPUState *cpu) {
     if (++wait % 15 == 0) scan();
     deliver(cpu);
 }
-void bof3_ap_fight(int number, bool won) {
-    if (!s_on) return;
-    if (won && number == kLastFight && !s_goal) {
-        s_goal = true;
-        Bof3ApNetGoal();
-        say(9000, "Your goal is complete");
-    }
-}
-
 std::vector<Bof3GuideRow> bof3_ap_rows() {
     std::vector<Bof3GuideRow> rows;
     char text[160] = "Off";
