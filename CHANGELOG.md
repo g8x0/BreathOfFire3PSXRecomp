@@ -1,5 +1,12 @@
 # Changes in each version
 
+## 0.1.1
+
+**The Android app is here:** the same game and the same Companion, with touch controls you can move, resize or hide ([docs/ANDROID.md](docs/ANDROID.md)).
+It needs Android 8 or newer on a 64-bit ARM phone or tablet. It was tried in an emulator only, so please say how it runs on yours.
+
+Windows and Linux are the same as 0.1.0. Saves, save states and settings stay.
+
 ## 0.1.0
 
 The first public version, for Windows and Linux. What it can do is in the [README](README.md).

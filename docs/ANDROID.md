@@ -3,7 +3,7 @@
 The same game and the same Companion, as an app. You need your own **Breath of Fire III (USA)** PlayStation disc as a file, as on
 Windows. Nothing of the game is included.
 
-**New: it was tested in an Android emulator only.** Nobody has tried it on a real phone yet, so speed and sound there are unknown. If you do,
+**New in 0.1.1, and tested in an Android emulator only.** Nobody has tried it on a real phone yet, so speed and sound there are unknown. If you do,
 please [say how it went](https://github.com/rages4calm/BreathOfFire3PSXRecomp/issues).
 
 1. Copy your disc to the phone or tablet: a `.chd`, or the big `.bin` file (Track 1).

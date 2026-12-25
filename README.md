@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/images/logo.png" alt="Breath of Fire III Recomp" width="720"></h1>
 
-**Breath of Fire III** (PlayStation, USA) as a native game for Windows and Linux: widescreen up to 32:9, 3D up to 16 times sharper, smooth
+**Breath of Fire III** (PlayStation, USA) as a native game for Windows, Linux and Android: widescreen up to 32:9, 3D up to 16 times sharper, smooth
 motion, save anywhere, rewind, a Field Guide, a randomizer, Archipelago, music and picture packs, hacks and translations, and about a hundred
 settings, all changed in the launcher or **while you play with Esc**. It is built on [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp) from your own disc.
 
@@ -29,7 +29,7 @@ settings, all changed in the launcher or **while you play with Esc**. It is buil
 |---|---|---|
 | **Windows 10 and 11** (64-bit) | **Yes** | [Quick start](#quick-start) |
 | **Linux** (64-bit), Steam Deck | **Yes, new** | It starts on six distributions in our tests. Nobody has played it there yet: [docs/LINUX.md](docs/LINUX.md) |
-| **Android** | **Coming** | The app exists and runs in an emulator. It comes once it has been tried on real phones: [docs/ANDROID.md](docs/ANDROID.md) |
+| **Android 8 or newer** (64-bit ARM) | **Yes, new: please test** | We could only try it in an emulator, never on a real phone: [docs/ANDROID.md](docs/ANDROID.md) |
 | **Mac** | **No** | |
 | **Widescreen** 16:9, 21:9, 32:9 | **Yes** | Page **Picture** |
 | **Definitive Edition's changes**, one by one | **Yes, built in** | 14 switches on the page **Definitive** |
@@ -70,6 +70,8 @@ Updates come from the Companion's **Updates** page and keep your saves and setti
 
 **Linux and Steam Deck:** open `BreathOfFire3-x.y.z-Linux-x64.AppImage`, or unzip `breathoffire3-x.y.z-linux-x64.zip`. Nothing else has to be installed.
 More in [docs/LINUX.md](docs/LINUX.md).
+
+**Android:** open `breathoffire3-x.y.z-android-arm64.apk` on the phone or tablet, and choose your disc in the app. More in [docs/ANDROID.md](docs/ANDROID.md).
 
 **RecompLauncher:** the download has the file [RecompLauncher](https://recomplauncher.com) needs, with 91 of the settings. Add the unzipped folder there as a build of your own.
 
@@ -275,7 +277,7 @@ interpreter, and the console's picture and sound chips are recreated in software
 
 **It runs slowly.** Lower **3D sharpness** first, then turn off **Smooth motion** and the looks.
 
-**Is there a version for Android, Mac or Steam Deck?** Android is coming. The Linux version is for the Steam Deck too, but nobody has tried it on one yet. There is none for Mac.
+**Is there a version for Android, Mac or Steam Deck?** Android: yes, since 0.1.1, with touch controls: [docs/ANDROID.md](docs/ANDROID.md). It has not been tried on a real phone yet, so please say how it runs on yours. The Linux version is for the Steam Deck too, but nobody has tried it on one yet. There is none for Mac.
 
 **How do I update?** Companion, **Updates**. Or unzip the new version over the old one. Saves and settings stay.
 
