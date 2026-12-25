@@ -152,7 +152,7 @@ std::string player_folder() {
             asked = fs::u8path(beside) / (__wargv ? fs::path(__wargv[i + 1]) : fs::path(__argv[i + 1]));
 #else
 #if defined(__ANDROID__)
-    if (const char *folder = std::getenv("BOF3_DATA_DIR")) asked = folder;       /* GameActivity.java, before it loads the game */
+    if (const char *folder = std::getenv("BOF3_DATA_DIR")) asked = folder;       /* FolderFirst.java, before the game is loaded */
 #endif
     std::ifstream line("/proc/self/cmdline", std::ios::binary);
     for (std::string word; std::getline(line, word, '\0');)

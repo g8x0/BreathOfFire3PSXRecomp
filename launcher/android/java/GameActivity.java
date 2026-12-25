@@ -39,10 +39,7 @@ public final class GameActivity extends SDLActivity {
     @Override public void setOrientationBis(int w, int h, boolean resizable, String hint) { }
 
     @Override protected void onCreate(Bundle saved) {
-        // The engine's folder for everything it reads and writes (src/bof3_options.cpp): set before it is loaded.
-        final String folder = getIntent().getStringExtra("companion.sessionDirectory");
-        try { if (folder != null) android.system.Os.setenv("BOF3_DATA_DIR", folder, true); } catch (android.system.ErrnoException ignored) { }
-        super.onCreate(saved);
+        super.onCreate(saved);                                              // the engine is loaded already: FolderFirst.java
         if (mBrokenLibraries) return;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 28)

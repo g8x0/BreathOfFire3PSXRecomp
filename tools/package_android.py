@@ -69,6 +69,11 @@ def check(apk):
     for need in ("lib/arm64-v8a/libmain.so", *(f"assets/game/{n}" for n in (*DATA, "assets/psxrecomp.png", "LICENSE", "README.md", "licenses/psxrecomp-LICENSE.txt", "licenses/SDL3-LICENSE.txt"))):
         if need not in inside:
             bad.append(f"{need}: missing")
+    # The game's own settings are read while its library loads, so the provider that names their folder must start before .NET's.
+    merged = (APP / "obj/Release/net10.0-android/android-arm64/android/AndroidManifest.xml").read_text(encoding="utf-8")
+    first = {m[1]: int(re.search(r'initOrder="(\d+)"', m[0])[1]) for m in re.finditer(r'<provider [^>]*android:name="([^"]+)"[^>]*>', merged) if 'process=":game"' in m[0]}
+    if not first or max(first, key=first.get) != "org.breathoffire3.companion.FolderFirst":
+        bad.append(f"the game's folder is not named before its library loads: {first}")
     if bad:
         sys.exit("not a release:\n  " + "\n  ".join(bad))
 

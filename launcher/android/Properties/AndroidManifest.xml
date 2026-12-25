@@ -13,5 +13,8 @@
     <activity android:name="org.breathoffire3.companion.GameActivity" android:process=":game" android:exported="false"
         android:theme="@style/GameTheme" android:launchMode="singleTop" android:screenOrientation="fullUser" android:resizeableActivity="true"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|density" />
+    <!-- Before .NET's own provider in the game's process: see FolderFirst.java. -->
+    <provider android:name="org.breathoffire3.companion.FolderFirst" android:authorities="org.breathoffire3.companion.folder" android:process=":game"
+        android:exported="false" android:initOrder="2147483647" />
   </application>
 </manifest>
