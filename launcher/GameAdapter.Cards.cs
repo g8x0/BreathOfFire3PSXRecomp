@@ -10,7 +10,7 @@ public sealed partial class GameAdapter
         new LauncherTool($"card.{card}.import", $"Memory card {card}: use a card file", $"{Contents(card)} Puts a card from another emulator or a card reader in its place (.mcr, .mcd, .mc, .srm, .gme or .vmp). Your saves are backed up first.",
             context => ImportCard(card, context)),
         new LauncherTool($"card.{card}.export", $"Memory card {card}: save a copy", "Saves this card as a .mcr file that other emulators can open.", context => ExportCard(card, context)),
-    }).Concat(PackTools()).Concat(HackTools()).ToArray();
+    }).Concat(ApTools).Concat(PackTools()).Concat(HackTools()).Concat(ReportTools).Where(HostPlatform.Offers).ToArray();
 
     private string Contents(int card)
     {
@@ -60,6 +60,7 @@ public sealed partial class GameAdapter
             return LauncherToolResult.Success("Nothing was saved.");
         if (SamePath(target, path)) return LauncherToolResult.Failure("That is the card the game uses. Choose another name.");
         await File.WriteAllBytesAsync(target, content.ToBytes(), context.CancellationToken);
-        return LauncherToolResult.Success("Saved: " + target);
+        await FileQuestions.Saved(target);
+        return LauncherToolResult.Success("Saved: " + (HostPlatform.Mobile ? Path.GetFileName(target) : target));
     }
 }

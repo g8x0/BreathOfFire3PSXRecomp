@@ -1,6 +1,7 @@
 /* Masters: what Master_Enroll, Master_Quit and Master_LessonGrant do in the game's own master screen, without the walk.
  * A master is on the list once the party has met them in the game. Names and numbers are from bof3-decomp. */
 #include "bof3_masters.h"
+#include "bof3_ap.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -120,6 +121,7 @@ int update_field(CPUState *cpu) {
     bof3_fixes_field(cpu);
     bof3_definitive_field(cpu);
     bof3_jukebox_field(cpu);
+    bof3_ap_field(cpu);
     lessons();
     if (!s_waiting) return 0;
     const int waiting = s_waiting;

@@ -15,7 +15,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
     public const string FolderId = "game.folder", DiscId = "disc.path";
     private const string DiscPage = "Disc";
     public static readonly ProfileDescriptor Original = new("original", "USA", "original");
-    private static readonly string[] LauncherKeys = { FolderId, DiscId, PlayId };
+    private static readonly string[] LauncherKeys = { FolderId, DiscId, PlayId, ArchipelagoTools.StoryItemsId, ArchipelagoTools.ProgressionId };
 
     private readonly GameOptions options;
     private readonly DiscCheck disc;
@@ -69,7 +69,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
     }
 
     public static bool HoldsGame(string? folder) =>
-        folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && File.Exists(Path.Combine(folder, GameProcess.ExeName));
+        folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && File.Exists(Path.Combine(folder, GameProcess.Marker));
     private static bool Usable(string? folder) => folder is { Length: > 0 } && Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
 
     private static GameDefinition BuildDefinition(string root, string folder, GameOptions options, Hacks hacks)
@@ -77,20 +77,22 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         var rows = new List<OptionDefinition>
         {
             OptionDefinition.FilePath(DiscId, DiscPage, "Your disc", "", PathPicker.File("PlayStation discs", "cue", "bin", "chd"),
-                "Breath of Fire III (USA). It is only read, never changed."),
+                HostPlatform.Mobile ? "Breath of Fire III (USA). The app makes a copy of about 440 MB for itself." : "Breath of Fire III (USA). It is only read, never changed."),
             OptionDefinition.FolderPath(FolderId, DiscPage, "Game folder", folder, "The folder holding the game. Normally already set."),
         };
         rows.AddRange(HackRows(hacks));
         rows.AddRange(options.All.Select(entry => entry.Row));
         if (rows.FindLastIndex(row => options.Find(row.Id)?.Folder.Length > 0) is >= 0 and var last) rows.Insert(last + 1, PackRow(options));
+        rows.InsertRange(rows.FindLastIndex(row => row.Section == ApSection) + 1, ApRows());
         rows.AddRange(NativeConfig.KeyRows());
+        rows.RemoveAll(row => !HostPlatform.Offers(row, options));
         var intros = new Dictionary<string, string>(options.Intros, StringComparer.Ordinal)
         {
-            [DiscPage] = "The game needs your own PlayStation disc as a file: a .cue with its .bin files, or a .chd.",
+            [DiscPage] = HostPlatform.Mobile ? DiscCheck.PhoneHelp : "The game needs your own PlayStation disc as a file: a .cue with its .bin files, or a .chd.",
             [HackPage] = "Play the game with someone's hack or in another language. You bring the file; the launcher makes it ready from your own disc.",
             [NativeConfig.KeysPage] = "The keys that stand in for the PlayStation buttons. A controller has its own page.",
         };
-        return new(GameId, "Breath of Fire\u00A0III", "PlayStation recomp port · USA", rows, Branding: Look.Theme(root) with { Sounds = MenuSounds.Ensure(root, SavedDisc(root)) }) { SectionIntros = intros };
+        return new(GameId, "Breath of Fire\u00A0III", "PlayStation recomp port · USA", rows, Branding: Look.Theme(root) with { Sounds = HostPlatform.Mobile ? null : MenuSounds.Ensure(root, SavedDisc(root)) }) { SectionIntros = intros };
     }
 
     /// <summary>Every id and value here must be in options.json; the tests check it.</summary>
@@ -102,7 +104,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
     public IReadOnlyList<OptionPreset> Presets => new[]
     {
         new OptionPreset("original", "Original", "Every option as shipped: the game looks and sounds like the PlayStation. Keys and controllers stay as they are.",
-            options.All.ToDictionary(entry => entry.Id, entry => entry.Row.DefaultValue)),
+            options.All.Where(entry => HostPlatform.Offers(entry.Row, options)).ToDictionary(entry => entry.Id, entry => entry.Row.DefaultValue)),
         new OptionPreset("enhanced", "Enhanced", "A sharper 3D world with smooth edges, that does not wobble or bend. Everything else stays as you set it.", EnhancedValues),
     };
 
@@ -121,6 +123,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         values[FolderId] = OptionValue.From(folder);
         values[DiscId] = OptionValue.From(Text(stored.Values, DiscId) ?? "");
         FindPacks(folder);
+        foreach (var id in new[] { ArchipelagoTools.StoryItemsId, ArchipelagoTools.ProgressionId }) if (stored.Values.TryGetValue(id, out var kept)) values[id] = kept.Clone();
         values[PlayId] = OptionValue.From(hacks.Find(Text(stored.Values, PlayId))?.Id ?? Unchanged);
         var native = "none";
         readProblem = null;
@@ -151,7 +154,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
 
     public override void ApplySettings(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values, string expectedRevision)
     {
-        values = TakeInPack(TakeIn(values));
+        values = TakeInPack(TakeIn(HostPlatform.Mobile ? DiscCheck.TakeInDisc(WithHidden(profile, values)) : values));
         var errors = OptionValidation.Validate(Definition, values).Concat(ValidateCustom(profile, values)).ToArray();
         if (errors.Length > 0) throw new SettingsValidationException(errors);
         Directory.CreateDirectory(ProfileDirectory(profile));
@@ -162,7 +165,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         // The launcher's own file: its two keys, plus anything else a newer launcher saved there.
         var stored = base.ReadSettings(profile);
         var json = stored.Values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
-        foreach (var key in LauncherKeys)
+        foreach (var key in LauncherKeys.Where(values.ContainsKey))              // a phone lacks some of the rows
             // A value never chosen stays unsaved, so it keeps following the game folder.
             if (!Same(values[key], current.Values[key])) json[key] = values[key].Clone();
         var jsonChanged = json.Count != stored.Values.Count || json.Any(pair => !Same(stored.Values[pair.Key], pair.Value));
@@ -179,6 +182,14 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         else if (!HoldsGame(folder) || GameProcess.IsRunning(folder)) edits = Array.Empty<FileEdit>();
         if (changed && SelectionEdit(folder, Playing(values)?.Id) is { } selection) edits = edits.Append(selection).ToArray();
         Commit(edits, WriteJson);
+    }
+
+    /// <summary>On a phone some rows are not shown; what the files say for them stays.</summary>
+    private IReadOnlyDictionary<string, JsonElement> WithHidden(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        var all = ReadSettings(profile).Values.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var (id, value) in values) all[id] = value;
+        return all;
     }
 
     private void RequireWritable(string folder, string doing)
@@ -221,6 +232,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
             if (options.Reason(entry, values) is { } reason) answer.Disable(entry.Id, reason);
         foreach (var (id, note) in notes) answer.Note(id, note);
         if (Shuffled(values)) answer.Disable("retroachievements.enabled", "Achievements are off with the randomizer.");
+        if (InRoom(values)) { answer.Disable("retroachievements.enabled", "Achievements are off in an Archipelago room."); answer.Disable("randomizer.enabled", "The room decides what lies where: turn Archipelago off first."); }
         CheckHackOptions(answer, values);
         if (Text(values, DiscId) is { Length: > 0 } path) answer.Note(DiscId, disc.Look(path).Message);
         return answer;
@@ -266,7 +278,8 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         var folder = Text(values, FolderId)!;
         // Someone may have put another copy of the game in place since the choice was made.
         if (!GameProcess.IsRunning(folder) && SelectionEdit(folder, Playing(values)?.Id) is { } selection) Commit(new[] { selection }, () => { });
-        return new(Path.Combine(folder, GameProcess.ExeName), folder, new[] { "--no-launcher", "--disc", disc.Look(Text(values, DiscId)).Mount! });
+        var arguments = new[] { "--no-launcher", "--disc", disc.Look(Text(values, DiscId)).Mount! };
+        return HostPlatform.Mobile ? new(HostPlatform.PackageRoute, folder, arguments.Concat(new[] { "--data-dir", folder }).ToArray()) : new(Path.Combine(folder, GameProcess.ExeName), folder, arguments);
     }
 
     /// <summary>The game folder in the saved launcher settings (a new one is used once it is saved).</summary>

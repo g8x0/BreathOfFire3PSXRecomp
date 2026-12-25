@@ -1,0 +1,135 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Companion.Launcher.Avalonia;
+using Companion.Launcher.Core;
+
+// The whole way of a phone player: choose the disc, press Play, open every page, change every setting there is, use the tools.
+internal static class Program
+{
+    private sealed class Launches : IGameLaunchService
+    {
+        public readonly List<LaunchPlan> Plans = new();
+        public Task RunAsync(LaunchPlan plan, CancellationToken cancel = default) { Plans.Add(plan); return Task.CompletedTask; }
+    }
+
+    [STAThread]
+    private static int Main()
+    {
+        var checks = 0;
+        void Check(bool good, string name) { if (!good) throw new Exception("FAIL: " + name); checks++; }
+        if (Environment.GetEnvironmentVariable("BOF3_TRACK1") is not { Length: > 0 } track) { Console.WriteLine("NOT RUN: set BOF3_TRACK1 to Track 1 of your disc (.bin)"); return 1; }
+        Environment.SetEnvironmentVariable(CompanionView.SilentVariable, "1");
+        AppBuilder.Configure<CompanionApp>().UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var root = Path.Combine(Path.GetTempPath(), "bof3-phone-test-" + Guid.NewGuid().ToString("N"));
+        var game = Path.Combine(root, "game");
+        Directory.CreateDirectory(game);
+        try
+        {
+            File.WriteAllText(Path.Combine(game, GameProcess.Marker), GameOptions.Resource("game.toml"));
+            var shared = "";
+            HostPlatform.ShareReport = text => { shared = text; return true; };
+            HostPlatform.DescribeDevice = () => "a test phone";
+            var launches = new Launches();
+            GameAdapter Adapter() => new(Path.Combine(root, "companion"), game);
+            var adapter = Adapter();
+            var controller = new LauncherController(adapter);
+            var picked = new List<string>();
+            var next = "";
+            var view = new CompanionView(controller, launches)
+            {
+                ImportDirectory = Path.Combine(root, "imports"),
+                // As Android's picker: a name and a stream, no path.
+                PickItem = kind => { picked.Add(kind); return kind == "option:" + GameAdapter.DiscId ? new PickedFile(Path.GetFileName(next), null, _ => Task.FromResult<Stream>(File.OpenRead(next))) : null; },
+            };
+            var window = new Window { Width = 412, Height = 915, Content = view };
+            window.Show(); Pump();
+            Button? Find(string name) => window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Name == name);
+            void Press(string name)
+            {
+                (Find(name) ?? throw new Exception("FAIL: no button " + name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for (var i = 0; i < 20; i++) { Pump(); Thread.Sleep(10); }
+            }
+            bool Until(Func<bool> done, int seconds)
+            {
+                // The copy comes back to the window's thread after every piece, so the thread must not sleep.
+                for (var end = DateTime.UtcNow.AddSeconds(seconds); DateTime.UtcNow < end && !done(); Pump()) for (var i = 0; i < 400; i++) { Dispatcher.UIThread.RunJobs(); Thread.Yield(); }
+                return done();
+            }
+            void Look(string name) { for (var i = 0; i < 40; i++) { Pump(); Thread.Sleep(10); } if (Environment.GetEnvironmentVariable("BOF3_PICTURES") is { Length: > 0 } to) window.CaptureRenderedFrame()?.Save(Path.Combine(Directory.CreateDirectory(to).FullName, "phone-" + name + ".png")); }
+            string Now(string id) => GameOptions.TextOf(controller.Snapshot.Values[id]);
+            string Ready() => adapter.CheckReady(GameAdapter.Original, controller.Snapshot.Values).Summary;
+
+            Check(HostPlatform.Mobile && Find("play") is { IsEnabled: false }, "no disc yet: Play waits");
+            Look("first-start");
+            // A .cue comes without the files it names, so the player is told which file to take.
+            next = Path.Combine(root, "disc.cue"); File.WriteAllText(next, "FILE \"Track 1.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
+            Press("play.browse:" + GameAdapter.DiscId); Until(() => Ready().Contains("Track 1"), 10);
+            Check(Ready().Contains("Choose the big .bin (Track 1)") && Find("play") is { IsEnabled: false }, "a .cue alone is answered with what to choose instead: " + Ready());
+            next = track;
+            Press("play.browse:" + GameAdapter.DiscId);
+            Check(Until(() => Find("play") is { IsEnabled: true }, 90), "a picked .bin is copied, gets its .cue, is checked and saved, and Play is ready: " + Ready());
+            Check(picked.Count == 2 && Now(GameAdapter.DiscId).EndsWith(".cue") && File.Exists(Now(GameAdapter.DiscId)), "the game gets a .cue");
+            var again = Adapter();
+            Check(again.CheckReady(GameAdapter.Original, again.ReadSettings(GameAdapter.Original).Values).Ready, "it is still right after a restart");
+            Look("play");
+            Press("play");
+            Check(launches.Plans.Single() is { Executable: HostPlatform.PackageRoute } plan && plan.WorkingDirectory == game && plan.Arguments.Contains("--disc") && plan.Arguments.Contains("--data-dir"), "Play starts the game with it");
+
+            foreach (var id in new[] { GameAdapter.FolderId, "video.fullscreen", "video.window_width", "game.mouse", "voice.name", "keys.up", ArchipelagoTools.StoryItemsId })
+                Check(controller.Definition.Options.All(option => option.Id != id), id + " is not shown on a phone");
+            Check(adapter.Tools.All(tool => tool.Id is not ("packs.open" or "ap-install" or "ap-yaml" or "ap-next")) && adapter.Tools.Any(tool => tool.Id == "ap-test"), "nor the tools a phone cannot use");
+            foreach (var section in controller.Definition.Options.Select(option => option.Section).Distinct().Where(section => section != "RetroAchievements")) { view.Navigate("section:" + section); Look(section.ToLowerInvariant().Replace(' ', '-').Replace("/", "-")); checks++; }
+            foreach (var page in new[] { "play", "saves", "retroachievements", "tools" }) { view.Navigate(page); Look("page-" + page); checks++; }
+
+            // Every row, to another value and back. A refusal in words is fine; anything else would have closed the app.
+            var refused = 0;
+            foreach (var option in controller.Definition.Options.Where(option => option.Kind != OptionKind.Path))
+            {
+                var before = controller.Snapshot.Values[option.Id].Clone();
+                foreach (var value in new[] { Other(option, before), before })
+                {
+                    try { controller.Commit(option.Id, value); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException) { refused++; }
+                    checks++;
+                }
+            }
+            controller.Commit("comfort.run", OptionValue.From("always"));
+            Check(File.ReadAllText(Path.Combine(game, NativeConfig.GameFile)).Contains("always"), "a choice is in the game's own file");
+            foreach (var preset in controller.Presets) { controller.CommitPreset(preset.Id); checks++; }
+            Console.WriteLine($"{controller.Definition.Options.Count} rows changed, {refused} refusals in words");
+
+            FileQuestions.Saved = path => { File.Move(path, path + ".handed"); return Task.CompletedTask; };
+            var card = NativeConfig.CardPath(game, 1);
+            Directory.CreateDirectory(Path.GetDirectoryName(card)!);
+            if (Environment.GetEnvironmentVariable("BOF3_CARD") is { Length: > 0 } real)
+            {
+                File.Copy(real, card, true);
+                FileQuestions.Save = (_, _, _, _, _) => Task.FromResult<string?>(Path.Combine(root, "copy.mcr"));
+                view.Navigate("tools"); Pump(); Press("tool-run:card.1.export");
+                Check(Until(() => File.Exists(Path.Combine(root, "copy.mcr.handed")), 5), "a copy of the memory card goes where the player says");
+            }
+            ProblemReport.Write(game, new InvalidOperationException("made up for the test"));
+            view.Navigate("tools"); Pump();
+            Press("tool-run:report");
+            Check(shared.Contains("made up for the test") && shared.Contains("a test phone"), "the problem report holds the last error");
+            Console.WriteLine($"All {checks} phone checks passed.");
+            return 0;
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static System.Text.Json.JsonElement Other(OptionDefinition option, System.Text.Json.JsonElement now) => option.Kind switch
+    {
+        OptionKind.Boolean => OptionValue.From(!now.GetBoolean()),
+        OptionKind.Integer => OptionValue.From(now.GetInt32() == option.Minimum ? option.Maximum!.Value : option.Minimum!.Value),
+        OptionKind.Choice => OptionValue.From(option.Choices!.FirstOrDefault(choice => choice.Value != now.GetString())?.Value ?? now.GetString()!),
+        OptionKind.Key => OptionValue.From("F12"),
+        _ => OptionValue.From("something"),
+    };
+
+    private static void Pump() { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); }
+}

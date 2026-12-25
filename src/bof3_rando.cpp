@@ -2,6 +2,7 @@
  * about to use a chest, a hiding place or a gene. Shops, drops and spells are tables, written by bof3_definitive.cpp together
  * with the changes of that page. Every seed has a save folder of its own. Names and numbers are from bof3-decomp. */
 #include "bof3_rando.h"
+#include "bof3_ap.h"
 #include "bof3_guide.h"
 #include "bof3_masters.h"
 #include "bof3_options.h"
@@ -50,7 +51,7 @@ std::string fresh_seed() {
 }
 
 /* [memcard] dir of settings.toml: the toolkit keeps cards and save states there. Everything else in the file stays as it is. */
-void save_folder(const std::string &hash) {
+void save_folder(const std::string &sub) {
     const auto path = in_folder("settings.toml");
     std::ifstream in(path, std::ios::binary);
     if (!in.good()) return;
@@ -72,11 +73,11 @@ void save_folder(const std::string &hash) {
         dir = lines[row].substr(a + 1, b - a - 1);
     }
     const std::string before = dir;
-    const auto mark = dir.rfind("/rando/");
-    if (mark != std::string::npos && dir.find('/', mark + 7) == std::string::npos) dir.erase(mark);
-    if (!hash.empty()) dir = (dir.empty() ? "saves" : dir) + "/rando/" + hash;
+    for (const std::string own : {"/rando/", "/ap/"})
+        if (const auto mark = dir.rfind(own); mark != std::string::npos && dir.find('/', mark + own.size()) == std::string::npos) dir.erase(mark);
+    if (!sub.empty()) dir = (dir.empty() ? "saves" : dir) + "/" + sub;
     if (dir == before || (before.empty() && dir == "saves")) return;
-    if (dir == "saves" && hash.empty()) { if (row >= 0) lines.erase(lines.begin() + row); }
+    if (dir == "saves" && sub.empty()) { if (row >= 0) lines.erase(lines.begin() + row); }
     else {
         const std::string line = "dir = \"" + dir + "\"";
         if (row >= 0) lines[row] = line;
@@ -130,8 +131,8 @@ const Bof3Thing *thing_at(bool hidden, int flag) {
 }
 
 /* Before a chest is opened, every chest record of the map gets this seed's thing. */
-int open_chest(CPUState *) {
-    if (!bof3_rando_on()) return 0;
+int open_chest(CPUState *cpu) {
+    if (!bof3_rando_on() && !bof3_ap_on()) return 0;
     const uint32_t record = psx_mod_read_word(kMaps + 4u * psx_mod_read_half(kArea));
     if (record >> 24 != 0x80) return 0;
     const uint32_t runs = psx_mod_read_word(record + kRuns);
@@ -142,15 +143,18 @@ int open_chest(CPUState *) {
         const int item = psx_mod_read_byte(at + 5), type = psx_mod_read_byte(at + 6);
         if (item & 0x80 && type != 0xFF) continue;          /* a text to read */
         if (!(psx_mod_read_byte(at + 4) | item | type)) continue;
-        if (const Bof3Thing *thing = thing_at(false, psx_mod_read_byte(at + 4))) {
+        if (bof3_ap_on()) {
+            if (const int flag = psx_mod_read_byte(at + 4); bof3_ap_place(false, flag)) { psx_mod_write_byte(at + 5, (uint8_t)flag); psx_mod_write_byte(at + 6, 0); }
+        } else if (const Bof3Thing *thing = thing_at(false, psx_mod_read_byte(at + 4))) {
             psx_mod_write_byte(at + 5, thing->item);
             psx_mod_write_byte(at + 6, thing->type);
         }
     }
-    return 0;
+    return bof3_ap_on() ? bof3_ap_open(cpu) : 0;
 }
 
-int gene_found(CPUState *) {
+int gene_found(CPUState *cpu) {
+    if (bof3_ap_on()) return bof3_ap_gene_found(cpu);
     if (bof3_rando_on() && !psx_mod_read_byte(kEventStep) && psx_mod_read_byte(kRequest) != MESSAGE)
         psx_mod_write_byte(kEventSelection, (uint8_t)bof3_rando_gene(psx_mod_read_byte(kEventSelection)));
     return 0;
@@ -158,24 +162,15 @@ int gene_found(CPUState *) {
 
 /* The maps ask whether the gene that lies there was taken. */
 int is_gene_found(CPUState *cpu) {
-    if (!bof3_rando_on() || !session().choice.genes) return 0;
-    const int gene = bof3_rando_gene(psx_mod_read_byte(psx_mod_read_word(cpu->gpr[4])));
+    if (!bof3_ap_on() && (!bof3_rando_on() || !session().choice.genes)) return 0;
+    const int asked = psx_mod_read_byte(psx_mod_read_word(cpu->gpr[4])), gene = bof3_rando_gene(asked);
+    if (bof3_ap_on()) {
+        const int found = bof3_ap_is_gene_found(asked);
+        if (found >= 0) cpu->gpr[2] = (uint32_t)found;
+        return found >= 0;
+    }
     cpu->gpr[2] = psx_mod_read_word(kGenes) >> (gene & 31) & 1;
     return 1;
-}
-
-/* A name from the game's own tables: whichever language is in the player's game. */
-std::string name_of(const Bof3Thing &thing) {
-    if (thing.type == 0xFF) return std::to_string(thing.item * 40) + " zenny";
-    static const uint32_t tables[][2] = {{0x801C8964, 18}, {0x801C90DC, 24}, {0x801C98A4, 22}, {0x801C9E7C, 20}};
-    if (thing.type > 3) return "?";
-    std::string out;
-    for (uint32_t i = 0; i < 12; ++i) {
-        const uint8_t c = psx_mod_read_byte(tables[thing.type][0] + thing.item * tables[thing.type][1] + i);
-        if (!c) break;
-        out += c == 0x8E ? '\'' : c >= 0x20 && c < 0x7F ? (char)c : ' ';
-    }
-    return out;
 }
 
 struct Register {
@@ -186,6 +181,20 @@ struct Register {
     }
 } s_register;
 }  // namespace
+
+/* Whichever language is in the player's game. */
+std::string bof3_rando_name(const Bof3Thing &thing) {
+    if (thing.type == 0xFF) return std::to_string(thing.item * 40) + " zenny";
+    static const uint32_t tables[][2] = {{0x801C8964, 18}, {0x801C90DC, 24}, {0x801C98A4, 22}, {0x801C9E7C, 20}};
+    if (thing.type > 3) return "?";
+    std::string out;
+    for (uint32_t i = 0; i < 12; ++i) {
+        const uint8_t c = psx_mod_read_byte(tables[thing.type][0] + thing.item * tables[thing.type][1] + i);
+        if (!c) break;
+        out += c == 0x8E ? '\'' : c == 0x3E ? '.' : c == 0x3D ? '-' : c >= 0x20 && c < 0x7F ? (char)c : ' ';
+    }
+    return out;
+}
 
 bool bof3_rando_on() { return session().on; }
 const std::string &bof3_rando_seed() { return session().seed; }
@@ -203,18 +212,31 @@ std::string bof3_rando_new_seed() {
 
 /* This runs before main(), when the lists of voices and packs that bof3_option_get() reads first are not to be had yet. So
  * the few rows of the page are read here. */
-void bof3_rando_start() {
-    Session &s = session();
-    std::map<std::string, std::string> rows;
+std::string bof3_ini_row(const char *id) {
+    static std::map<std::string, std::string> rows;
+    static bool read = false;
     std::string line, section;
-    for (std::ifstream in(in_folder("bof3.ini")); std::getline(in, line);) {
+    if (!read) for (std::ifstream in(in_folder("bof3.ini")); std::getline(in, line);) {
         const auto trim = [](const std::string &t) { const auto a = t.find_first_not_of(" \t\r"); return a == std::string::npos ? std::string() : t.substr(a, t.find_last_not_of(" \t\r") - a + 1); };
         line = trim(line);
-        if (!line.empty() && line[0] == '[') section = line;
-        else if (const auto eq = line.find('='); section == "[randomizer]" && eq != std::string::npos) rows["randomizer." + trim(line.substr(0, eq))] = trim(line.substr(eq + 1));
+        if (!line.empty() && line[0] == '[') section = line.substr(1, line.find(']') - 1);
+        else if (const auto eq = line.find('='); eq != std::string::npos) rows[section + "." + trim(line.substr(0, eq))] = trim(line.substr(eq + 1));
     }
-    const auto get = [&](const char *id) { const auto it = rows.find(id); const Bof3Option *o = bof3_option_find(id); return it != rows.end() ? it->second : std::string(o ? o->def : ""); };
+    read = true;
+    const auto it = rows.find(id);
+    const Bof3Option *o = bof3_option_find(id);
+    return it != rows.end() ? it->second : std::string(o ? o->def : "");
+}
+void bof3_rando_start() {
+    Session &s = session();
+    const auto get = bof3_ini_row;
     const auto on = [&](const char *id) { return get(id) == "true"; };
+    if (const std::string folder = bof3_ap_start(); !folder.empty()) {
+        save_folder(folder);
+        std::error_code error;
+        std::filesystem::create_directories(in_folder("saves/" + folder), error);
+        return;
+    }
     if (!on("randomizer.enabled") || bof3_hack_blocks(bof3_option_find("randomizer.enabled"))) { save_folder(""); return; }
     s.seed = get("randomizer.seed").substr(0, 64);
     if (s.seed.empty()) { s.seed = fresh_seed(); s.fresh = true; }
@@ -231,7 +253,7 @@ void bof3_rando_start() {
     std::fill(std::begin(s.hidden), std::end(s.hidden), -1);
     const auto &places = bof3_rando_places();
     for (size_t i = 0; i < places.size(); ++i) (places[i].hidden ? s.hidden : s.chest)[places[i].flag] = (int)i;
-    save_folder(s.hash);
+    save_folder("rando/" + s.hash);
     std::error_code error;
     std::filesystem::create_directories(in_folder("saves/rando/" + s.hash), error);
     const auto path = in_folder("saves/rando/" + s.hash + "/seed.txt");
@@ -245,6 +267,7 @@ void bof3_rando_start() {
 }
 
 void bof3_rando_spot(uint32_t record) {
+    if (const int flag = psx_mod_read_byte(record + 8); bof3_ap_place(true, flag)) { psx_mod_write_byte(record + 9, (uint8_t)flag); psx_mod_write_byte(record + 10, 0); }
     if (!bof3_rando_on()) return;
     const Bof3Thing *thing = thing_at(true, psx_mod_read_byte(record + 8));
     if (!thing) return;
@@ -293,7 +316,7 @@ void bof3_rando_step() {
             if (places[i].map != map) continue;
             if (!head) out << bof3_rando_map(map) << "\n";
             head = true;
-            out << (places[i].hidden ? "  hidden: " : "  chest:  ") << name_of(s.things[i]) << "\n";
+            out << (places[i].hidden ? "  hidden: " : "  chest:  ") << bof3_rando_name(s.things[i]) << "\n";
         }
     }
     if (s.choice.genes) {

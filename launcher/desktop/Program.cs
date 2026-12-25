@@ -29,6 +29,12 @@ internal static class Program
             var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = title, SuggestedFileName = name, DefaultExtension = extension, FileTypeChoices = new[] { Kind(kind, new[] { extension }) } });
             return file?.TryGetLocalPath();
         };
+        FileQuestions.Folder = async (owner, title) =>
+        {
+            if (TopLevel.GetTopLevel(owner as Visual) is not { } window) return null;
+            var folders = await window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title });
+            return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+        };
         CompanionApp.AdapterFactory = () => new GameAdapter(gameFolder: game);
         AppBuilder.Configure<CompanionApp>().UsePlatformDetect().WithInterFont().StartWithClassicDesktopLifetime(args);
     }

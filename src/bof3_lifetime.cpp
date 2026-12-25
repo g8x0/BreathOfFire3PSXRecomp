@@ -4,6 +4,7 @@
  * other slots, save states and rewinding keep them right by themselves. The numbers of everything ever played are in
  * stats.json beside the game. Addresses and names are from bof3-decomp. */
 #include "bof3_lifetime.h"
+#include "bof3_ap.h"
 #include "bof3_options.h"
 #include "cpu_state.h"
 #include "func_override.h"
@@ -164,6 +165,7 @@ void fight_over() {
     const bool won = s_fight.result & 2, lost = !won && s_fight.result & 1;
     add(won ? WON : lost ? LOST : FLED, 1);
     if (won) add(EXP, s_fight.reward);
+    bof3_ap_fight(s_fight.number, won);
     if (won && s_fight.number) {
         add(BOSSES, 1);
         char event[16];

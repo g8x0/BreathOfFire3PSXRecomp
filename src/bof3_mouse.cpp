@@ -5,6 +5,7 @@
  * is. A click is the game's own confirm button, a right click its cancel button. On a map, holding the left button walks
  * towards the pointer. All of it goes in where the game reads its controller, so the game cannot tell the difference. */
 #include "bof3_options.h"
+#include "bof3_touch.h"
 #include "cpu_state.h"
 #include "func_override.h"
 #include "mod_plugins.h"
@@ -254,11 +255,16 @@ int pad_read(CPUState *cpu) {
     static int buttons = 0;                            /* 1: circle also goes back; 2: circle is yes, cross is back */
     if (seen != bof3_options_generation) {
         seen = bof3_options_generation;
+#if defined(__ANDROID__)
+        mouse_on = true;                               /* a finger on the picture; TouchOverlay.java decides whether it gets here */
+#else
         mouse_on = !std::strcmp(bof3_option_get("game.mouse"), "on");
+#endif
         const char *wish = bof3_option_get("game.buttons");
         buttons = !std::strcmp(wish, "circle_back") ? 1 : !std::strcmp(wish, "circle_yes") ? 2 : 0;
     }
-    if (!mouse_on && !buttons) return 0;
+    const uint32_t touch = bof3_touch_pad();
+    if (!mouse_on && !buttons && !touch) return 0;
     func_override_call_original(cpu);
     const int mode = psx_mod_read_half(kGameMode);
     uint32_t &pad = cpu->gpr[2];
@@ -275,6 +281,7 @@ int pad_read(CPUState *cpu) {
         }
     } else if (buttons == 2 && mode == 4 && pad & CIRCLE) pad |= button(kConfirm);
     if (mouse_on) cpu->gpr[2] |= mouse();
+    cpu->gpr[2] |= touch;
     return 1;
 }
 

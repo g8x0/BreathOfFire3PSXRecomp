@@ -6,6 +6,8 @@ struct CPUState;
 
 void bof3_rando_start();                                /* before main(): settles the seed and the save folder */
 bool bof3_rando_on();
+std::string bof3_ini_row(const char *id);               /* a row of bof3.ini, before main() */
+std::string bof3_rando_name(const Bof3Thing &thing);    /* from the game's own tables */
 const std::string &bof3_rando_seed();
 std::string bof3_rando_new_seed();                      /* a fresh one for the next start, written to bof3.ini */
 void bof3_rando_step();                                 /* the spoiler file */

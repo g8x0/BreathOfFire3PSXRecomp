@@ -11,6 +11,8 @@ public static class GameProcess
 {
     private const string Name = "BreathOfFire3PSXRecomp";
     public static readonly string ExeName = OperatingSystem.IsWindows() ? Name + ".exe" : Name;
+    /// <summary>The file that tells a game folder: the program itself; on a phone, where that is inside the app, a data file.</summary>
+    public static readonly string Marker = HostPlatform.Mobile ? "game.toml" : ExeName;
 
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageNameW(IntPtr process, int flags, StringBuilder name, ref int size);
@@ -24,6 +26,7 @@ public static class GameProcess
     {
         if (string.IsNullOrEmpty(gameFolder)) return false;
         if (Pretend is { } pretend) return pretend(gameFolder);
+        if (HostPlatform.Mobile) return HostPlatform.PackageGameRunning?.Invoke() == true;
         var expected = Path.GetFullPath(Path.Combine(gameFolder, ExeName));
         if (OperatingSystem.IsLinux()) return RunsOnLinux(expected);
         if (!OperatingSystem.IsWindows()) return false;

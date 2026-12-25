@@ -15,6 +15,8 @@ public sealed class DiscCheck
     }
 
     public const string Wanted = "Breath of Fire III (USA)";
+    /// <summary>Android's file window hands over one file at a time, as a copy without its neighbours.</summary>
+    public const string PhoneHelp = "The game needs your own PlayStation disc as a file on this device: a .chd, or the big .bin (Track 1). The .cue is not needed.";
 
     public string Serial { get; }
     /// <summary>The SHA-256 of the data track, which the packages made for hacks name.</summary>
@@ -38,14 +40,15 @@ public sealed class DiscCheck
     /// <summary>Quick: a whole track is never read here, only looked up.</summary>
     public Verdict Look(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return new(Kind.NotChosen, $"Choose your {Wanted} disc: the .cue, .bin or .chd file.");
+        if (string.IsNullOrWhiteSpace(path)) return new(Kind.NotChosen, $"Choose your {Wanted} disc: {(HostPlatform.Mobile ? "a .chd, or the big .bin (Track 1)" : "the .cue, .bin or .chd file")}.");
+        if (HostPlatform.Mobile && Path.GetExtension(path).Equals(".cue", StringComparison.OrdinalIgnoreCase) && !Alone(path)) return Wrong("Choose the big .bin (Track 1) itself, or a .chd: the .cue only names the other files, and the app cannot open those through it.");
         try
         {
             var disc = DiscImage.Open(path);
             if (disc.Chd is { } chd) return Chd(disc, chd);
             if (disc.DataTrack is not { } track || PlayStationDisc.Read(track) is not { } game) return Wrong("This is not a PlayStation disc.");
             if (game.Serial != Serial) return Wrong(Other(game));
-            if (disc.Kind == DiscFileKind.Image) return Wrong("The .cue file that belongs to this .bin is missing. Put it in the same folder: without it the game has no music from the disc.");
+            if (disc.Kind == DiscFileKind.Image) return Wrong("The .cue file that belongs to this .bin is missing. Put it in the same folder and choose it.");
             if (!RightLength(track.Length)) return Wrong("This copy is not the size it should be. It is incomplete, or it was changed with a patch. The game needs an unchanged copy.");
             if (cache.Find(track.FilePath, track.Offset, track.Length) is not { } hashes)
                 return new(Kind.NotChecked, "Your disc has not been checked yet. The first check takes a moment.", disc.Path, track);
@@ -56,6 +59,23 @@ public sealed class DiscCheck
         {
             return Wrong(error is DiscImageException ? error.Message : "Your disc cannot be read: " + error.Message);
         }
+    }
+
+    private const string OwnCue = "REM made by the Breath of Fire III app";
+    private static bool Alone(string cue) { try { return File.ReadLines(cue).FirstOrDefault() == OwnCue; } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; } }
+
+    /// <summary>On a phone: a picked .bin gets the .cue the game wants, beside the app's own copy of it. The game never plays the disc's second track.</summary>
+    public static IReadOnlyDictionary<string, System.Text.Json.JsonElement> TakeInDisc(IReadOnlyDictionary<string, System.Text.Json.JsonElement> values)
+    {
+        if (!values.TryGetValue(GameAdapter.DiscId, out var chosen) || chosen.GetString() is not { Length: > 0 } path || !Path.GetExtension(path).Equals(".bin", StringComparison.OrdinalIgnoreCase)) return values;
+        try
+        {
+            if (DiscImage.Open(path) is not { Kind: DiscFileKind.Image, DataTrack: { } track } || PlayStationDisc.Read(track) is null) return values;
+            var cue = Path.ChangeExtension(path, ".cue");
+            File.WriteAllText(cue, $"{OwnCue}\nFILE \"{Path.GetFileName(path)}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
+            return new Dictionary<string, System.Text.Json.JsonElement>(values, StringComparer.Ordinal) { [GameAdapter.DiscId] = OptionValue.From(cue) };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return values; }   // Look says what is wrong
     }
 
     private static Verdict Wrong(string message) => new(Kind.Wrong, message);

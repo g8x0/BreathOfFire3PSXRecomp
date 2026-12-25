@@ -16,6 +16,7 @@ typedef struct Bof3Option {
     int clash;                      /* stays at its default while playing: 1 a hack, 2 any hack or translation, 3 a translation */
     const char *folder;             /* the folders in this one, beside the program, are choices too */
     const char *list;               /* "voices": the voices of this computer are choices too */
+    int desktop;                    /* 1: of no use on a phone, so not shown there */
 } Bof3Option;
 
 int bof3_option_count(void);

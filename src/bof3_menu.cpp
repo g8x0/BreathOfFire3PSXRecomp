@@ -19,7 +19,9 @@
 #include "bof3_masters.h"
 #include "bof3_music.h"
 #include "bof3_options.h"
+#include "bof3_ap.h"
 #include "bof3_rando.h"
+#include "bof3_touch.h"
 #include "bof3_voice.h"
 #include "psx_menu_host.h"
 #include "psx_sdl.h"
@@ -85,6 +87,11 @@ struct Menu {
     int tex_w = 0, tex_h = 0;
 } m;
 
+#if defined(__ANDROID__)
+constexpr const char *kYes = "OK";
+#else
+constexpr const char *kYes = "Enter";
+#endif
 int page_count() { return bof3_page_count() + 3 + bof3_masters_on() + bof3_guide_on() + bof3_stats_page_on(); }
 int slots_page() { return page_count() - 1; }
 int jukebox_page() { return slots_page() - 1; }
@@ -95,10 +102,11 @@ const char *page_label(int p) {
     return p == 0 ? "Menu" : p == slots_page() ? "Saves" : p == masters_page() ? "Masters" : p == guide_page() ? "Guide" : p == stats_page() ? "Stats" : p == jukebox_page() ? "Jukebox" : bof3_page_label(p - 1);
 }
 
-int achievements_page() {
-    for (int p = 0; p < bof3_page_count(); ++p) if (!std::strcmp(bof3_page_label(p), "RetroAchievements")) return p + 1;
+int page_called(const char *label) {
+    for (int p = 0; p < bof3_page_count(); ++p) if (!std::strcmp(bof3_page_label(p), label)) return p + 1;
     return -1;
 }
+int achievements_page() { return page_called("RetroAchievements"); }
 
 /* ---- values ---- */
 std::string value_of(const Bof3Option &o) {
@@ -128,6 +136,7 @@ bool usable(const Bof3Option &o) {
 void set_value(const Bof3Option &o, const std::string &value) {
     if (o.own) {
         bof3_option_set(o.id, value.c_str());
+        if (!std::strcmp(o.id, "archipelago.enabled")) { m.restart = true; m.note = "Starts working after a restart."; }
         if (!std::strncmp(o.id, "randomizer.", 11)) { m.restart = true; m.note = "Starts a new game when the game restarts."; }
         return;
     }
@@ -141,8 +150,8 @@ void describe(Row &r) {
     bool ready = false;
     const std::string lesson = bof3_master_lesson(r.pupil, &ready);
     r.value = bof3_master_name(r.pick);
-    if (r.pick != r.pupil.master) r.help = bof3_master_effect(r.pick) + " " + (m.pad ? "A" : "Enter") + ": study here from now on.";
-    else if (ready) { r.value += " !"; r.help = lesson + " " + (m.pad ? "A" : "Enter") + ": learn it."; }
+    if (r.pick != r.pupil.master) r.help = bof3_master_effect(r.pick) + " " + (m.pad ? "A" : kYes) + ": study here from now on.";
+    else if (ready) { r.value += " !"; r.help = lesson + " " + (m.pad ? "A" : kYes) + ": learn it."; }
     else if (bof3_masters_met().empty()) r.help = "You have not met a master yet. Once one takes you as a pupil, you find them here.";
     else r.help = bof3_master_effect(r.pick) + (lesson.empty() ? "" : " " + lesson);
 }
@@ -202,6 +211,9 @@ void build() {
         for (int i = 0; i < bof3_option_count(); ++i) {
             const Bof3Option *o = bof3_option(i);
             if (o->page != m.page - 1) continue;
+#if defined(__ANDROID__)
+            if (o->desktop) continue;
+#endif
             Row r; r.kind = Row::OPTION; r.option = o; r.label = o->label; r.help = o->help; r.live = usable(*o);
             const std::string value = bof3_hack_blocks(o) ? o->def : value_of(*o);
             const int at = choice_of(*o, value);
@@ -209,9 +221,12 @@ void build() {
             if (!o->count) {                            /* the seed: written in the launcher, drawn anew here */
                 r.value = value.empty() ? "a new one" : value.size() > 24 ? value.substr(0, 22) + ".." : value;
                 r.help = "Left or right makes up a new one. The same seed with the same choices is the same game for everybody. The launcher takes a seed of a friend.";
+                if (std::strcmp(o->id, "randomizer.seed")) { r.live = false; r.help = "Set in the launcher."; if (value.empty()) r.value = "not set"; }
             }
             if (!m.list) m.rows.push_back(r);
         }
+        if (m.page == page_called("Archipelago"))
+            for (const Bof3GuideRow &g : bof3_ap_rows()) { Row r; r.kind = Row::GUIDE; r.label = g.label; r.value = g.value; r.help = g.help; m.rows.push_back(r); }
         if (m.page == achievements_page()) {
             if (m.list) { Row r; r.kind = Row::GUIDE; r.label = "Back"; m.rows.push_back(r); }
             for (const Bof3GuideRow &g : bof3_achievement_rows(m.list)) {
@@ -362,7 +377,12 @@ void paint(int fb_w, int fb_h) {
     }
     /* foot */
     fill(x + 2, m.h - kFoot, w - 4, 1, kStoneDark);
-    const std::string foot = m.pad ? (slots ? "A: load   X: save   L1/R1: page   B: back" : "D-pad: choose   L1/R1: page   B: back") : slots ? "Enter: load   S: save   Q/E: page   Esc: back" : "Arrows: choose   Q/E: page   Esc: back";
+#if defined(__ANDROID__)
+    const bool touch = !m.pad;
+#else
+    const bool touch = false;
+#endif
+    const std::string foot = touch ? (slots ? "Tap: load   Save: save here   Back: close" : "Tap a line to change it, or use the buttons") : m.pad ? (slots ? "A: load   X: save   L1/R1: page   B: back" : "D-pad: choose   L1/R1: page   B: back") : slots ? "Enter: load   S: save   Q/E: page   Esc: back" : "Arrows: choose   Q/E: page   Esc: back";
     write(left, m.h - kFoot + 8, foot, kDim);
     /* signing in */
     if (m.typing) {
@@ -699,16 +719,23 @@ int on_event(void *, const void *raw) {
     X(PFNGLDELETEVERTEXARRAYSPROC, glDeleteVertexArrays) X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation) X(PFNGLUNIFORM1IPROC, glUniform1i) \
     X(PFNGLBLENDFUNCSEPARATEPROC, glBlendFuncSeparate) X(PFNGLBLENDEQUATIONSEPARATEPROC, glBlendEquationSeparate) \
     X(PFNGLBINDBUFFERPROC, glBindBuffer) X(PFNGLACTIVETEXTUREPROC, glActiveTexture) X(PFNGLBINDSAMPLERPROC, glBindSampler)
+#if defined(__ANDROID__)
+#define SHADER_VERSION "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n"
+#else
+#define SHADER_VERSION "#version 330 core\n"
+#endif
 #define DECLARE(type, name) type p_##name = nullptr;
 GL_FUNCTIONS(DECLARE)
+
+constexpr GLfloat kMark = 123.25f;
 
 bool load_gl() {
     bool ok = true;
 #define LOAD(type, name) p_##name = (type)SDL_GL_GetProcAddress(#name); ok = ok && p_##name;
     GL_FUNCTIONS(LOAD)
     if (!ok) return false;
-    const char *vertex = "#version 330 core\nout vec2 uv;\nvoid main(){vec2 p=vec2((gl_VertexID&1)*2,(gl_VertexID>>1)*2);uv=vec2(p.x,1.0-p.y);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}";
-    const char *fragment = "#version 330 core\nin vec2 uv;\nout vec4 c;\nuniform sampler2D t;\nvoid main(){c=texture(t,uv);}";
+    const char *vertex = SHADER_VERSION "out vec2 uv;\nvoid main(){vec2 p=vec2((gl_VertexID&1)*2,(gl_VertexID>>1)*2);uv=vec2(p.x,1.0-p.y);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}";
+    const char *fragment = SHADER_VERSION "in vec2 uv;\nout vec4 c;\nuniform sampler2D t;\nvoid main(){c=texture(t,uv);}";
     const auto compile = [](GLenum kind, const char *source) {
         const GLuint s = p_glCreateShader(kind);
         p_glShaderSource(s, 1, &source, nullptr);
@@ -724,7 +751,29 @@ bool load_gl() {
     p_glGenVertexArrays(1, &m.vao);
     glGenTextures(1, &m.texture);
     m.tex_w = m.tex_h = 0;
+    GLint bound = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    glBindTexture(GL_TEXTURE_2D, m.texture);
+    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, kMark);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)bound);
     return linked != 0;
+}
+
+/* A phone may throw everything in the graphics chip away while the game is in the background, and the engine then starts
+ * afresh. Our own picture carries a mark nobody else uses, so a stranger with the same number is not mistaken for it. */
+void keep_gl() {
+    GLfloat mark = 0;
+    if (glIsTexture(m.texture)) {
+        GLint bound = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+        glBindTexture(GL_TEXTURE_2D, m.texture);
+        glGetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, &mark);
+        glBindTexture(GL_TEXTURE_2D, (GLuint)bound);
+    }
+    if (mark == kMark) return;
+    m.program = m.vao = m.texture = m.clock = m.caption = 0;
+    m.dirty = true;
+    load_gl();
 }
 
 #if !defined(PSX_NO_DEBUG_TOOLS)
@@ -783,9 +832,14 @@ void blit(GLuint tex, const std::vector<uint32_t> &px, int w, int h, int scale, 
     glGetIntegerv(GL_BLEND_SRC_RGB, &src); glGetIntegerv(GL_BLEND_DST_RGB, &dst);
     glGetIntegerv(GL_BLEND_SRC_ALPHA, &src_a); glGetIntegerv(GL_BLEND_DST_ALPHA, &dst_a);
     glGetIntegerv(GL_BLEND_EQUATION_RGB, &eq); glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &eq_a);
-    const GLenum caps[] = {GL_BLEND, GL_DEPTH_TEST, GL_CULL_FACE, GL_SCISSOR_TEST, GL_STENCIL_TEST, GL_FRAMEBUFFER_SRGB};
-    GLboolean was[6], mask[4];
-    for (int i = 0; i < 6; ++i) { was[i] = glIsEnabled(caps[i]); glDisable(caps[i]); }
+    const GLenum caps[] = {GL_BLEND, GL_DEPTH_TEST, GL_CULL_FACE, GL_SCISSOR_TEST, GL_STENCIL_TEST,
+#if !defined(__ANDROID__)
+                           GL_FRAMEBUFFER_SRGB,
+#endif
+    };
+    constexpr int kCaps = sizeof caps / sizeof *caps;
+    GLboolean was[kCaps], mask[4];
+    for (int i = 0; i < kCaps; ++i) { was[i] = glIsEnabled(caps[i]); glDisable(caps[i]); }
     glGetBooleanv(GL_COLOR_WRITEMASK, mask);
 
     glColorMask(1, 1, 1, 1);
@@ -813,7 +867,7 @@ void blit(GLuint tex, const std::vector<uint32_t> &px, int w, int h, int scale, 
     p_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)unpack);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, row); glPixelStorei(GL_UNPACK_ALIGNMENT, align);
     p_glBlendFuncSeparate(src, dst, src_a, dst_a); p_glBlendEquationSeparate(eq, eq_a);
-    for (int i = 0; i < 6; ++i) (was[i] ? glEnable : glDisable)(caps[i]);
+    for (int i = 0; i < kCaps; ++i) (was[i] ? glEnable : glDisable)(caps[i]);
     glColorMask(mask[0], mask[1], mask[2], mask[3]);
     p_glActiveTexture((GLenum)active);
 }
@@ -875,6 +929,7 @@ void on_draw(void *, int fb_w, int fb_h) {
 #endif
     if (fb_w <= 0 || fb_h <= 0) return;
     std::lock_guard<std::mutex> lock(m.mutex);
+    keep_gl();
     if (!m.open) { draw_clock(fb_w, fb_h); draw_caption(fb_w, fb_h); return; }
     bof3_achievements_idle();
     if (static Uint64 next = 0; m.page == achievements_page() && !m.list && SDL_GetTicks() >= next) { next = SDL_GetTicks() + 500; build(); }   /* the answer of the site */
@@ -907,9 +962,16 @@ void on_detach(void *) {
     bof3_achievements_close();
     m.host = nullptr; m.open = false;
 }
-int is_open(void *) { return m.open ? 1 : 0; }
+int is_open(void *) { return m.open || bof3_touch_paused(); }
 void set_open(void *, int open) { std::lock_guard<std::mutex> lock(m.mutex); if (m.host) show(open != 0); }
 
 const PsxMenuProvider kProvider = {PSX_MENU_ABI_VERSION, "bof3", nullptr, on_attach, on_event, is_open, set_open, on_draw, on_detach};
 const int g_registered = psx_menu_set_provider(&kProvider);
 }  // namespace
+
+int bof3_menu_is_open(void) { return m.open; }
+int bof3_menu_is_ready(void) { std::lock_guard<std::mutex> lock(m.mutex); return m.host != nullptr; }
+void bof3_menu_pause(void) {
+    std::lock_guard<std::mutex> lock(m.mutex);
+    if (m.host && !m.open) m.host->set_paused(bof3_touch_paused());
+}

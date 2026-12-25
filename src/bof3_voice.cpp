@@ -32,6 +32,10 @@
 #define NOMINMAX
 #include <windows.h>
 #include <sapi.h>
+#elif defined(__ANDROID__)
+#include <SDL3/SDL_system.h>
+#include <cmath>
+#include <jni.h>
 #elif defined(__linux__)
 #include <spawn.h>
 #include <sys/wait.h>
@@ -226,6 +230,35 @@ void speaker() {
     CoUninitialize();
 }
 
+#elif defined(__ANDROID__)
+/* The phone's own voice, through GameActivity.speak(text, rate, volume); an empty text stops it. */
+void speaker() {
+    const auto tell = [](const std::string &text, const Settings &s) {
+        JNIEnv *env = static_cast<JNIEnv *>(SDL_GetAndroidJNIEnv());
+        jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        if (!env || !activity) return;
+        jclass type = env->GetObjectClass(activity);
+        if (jmethodID speak = env->GetMethodID(type, "speak", "(Ljava/lang/String;FF)V")) {
+            jstring words = env->NewStringUTF(text.c_str());
+            env->CallVoidMethod(activity, speak, words, (jfloat)std::pow(2.0, s.rate / 5.0), (jfloat)(s.volume / 100.0));
+            env->DeleteLocalRef(words);
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(type);
+        env->DeleteLocalRef(activity);
+    };
+    std::unique_lock<std::mutex> lock(s_lock);
+    for (;;) {
+        s_wake.wait(lock, [] { return s_quit || !s_queue.empty(); });
+        if (s_quit) break;
+        const std::string text = std::move(s_queue.front());
+        s_queue.pop_front();
+        const Settings settings = s_settings;
+        lock.unlock();
+        tell(text, settings);
+        lock.lock();
+    }
+}
 #elif defined(__linux__)
 /* The desktop's own reader (speech-dispatcher), through its spd-say command. It takes the text and speaks by itself; without
  * it nothing is read and the captions still work. */

@@ -12,6 +12,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="phone/**" />
     <Compile Include="../*.cs;../windows/*.cs" Exclude="../Program.cs" Link="Launcher/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../options/options.json" LogicalName="options.json" />
     <EmbeddedResource Include="../../game.toml" LogicalName="game.toml" />

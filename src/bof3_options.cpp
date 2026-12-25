@@ -1,5 +1,6 @@
 /* The option table, bof3.ini, and the first settings.toml. */
 #include "bof3_options.h"
+#include "bof3_ap.h"
 #include "bof3_rando.h"
 #include "bof3_voice.h"
 
@@ -144,6 +145,9 @@ std::string player_folder() {
         if (__wargv ? !std::wcscmp(__wargv[i], L"--data-dir") : __argv && !std::strcmp(__argv[i], "--data-dir"))
             asked = fs::u8path(beside) / (__wargv ? fs::path(__wargv[i + 1]) : fs::path(__argv[i + 1]));
 #else
+#if defined(__ANDROID__)
+    if (const char *folder = std::getenv("BOF3_DATA_DIR")) asked = folder;       /* GameActivity.java, before it loads the game */
+#endif
     std::ifstream line("/proc/self/cmdline", std::ios::binary);
     for (std::string word; std::getline(line, word, '\0');)
         if (word == "--version") version = true;
@@ -224,9 +228,10 @@ const Bof3Option *bof3_option_find(const char *id) {
         if (!std::strcmp(o.id, id)) return &o;
     return nullptr;
 }
-const char *bof3_hack_name(void) { return bof3_rando_on() && !hack().kind ? "the randomizer" : hack().name.c_str(); }
+const char *bof3_hack_name(void) { return bof3_ap_on() ? "Archipelago" : bof3_rando_on() && !hack().kind ? "the randomizer" : hack().name.c_str(); }
 int bof3_hack_blocks(const Bof3Option *o) {
-    if (bof3_rando_on() && !std::strcmp(o->id, "retroachievements.enabled")) return 1;
+    if ((bof3_rando_on() || bof3_ap_on()) && !std::strcmp(o->id, "retroachievements.enabled")) return 1;
+    if (bof3_ap_on() && !std::strcmp(o->id, "randomizer.enabled")) return 1;
     return o->clash == 1 ? hack().kind == 2 : o->clash == 2 ? hack().kind != 0 : o->clash == 3 && hack().kind == 1;
 }
 int bof3_page_count(void) { return (int)(sizeof kPages / sizeof *kPages); }

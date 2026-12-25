@@ -12,7 +12,7 @@ public sealed record FileEdit(string Path, byte[]? Original, string Revision, by
 /// </summary>
 public static class NativeConfig
 {
-    public const string SettingsFile = "settings.toml", GameFile = "bof3.ini", KeysFile = "keybinds.ini", PadFile = "input.ini";
+    public const string SettingsFile = "settings.toml", GameFile = "bof3.ini", KeysFile = "keybinds.ini", PadFile = "input.ini", RoomFile = "archipelago.key";
     public const string KeysPage = "Keyboard", KeyPrefix = "keys.", KeysSection = "player1";
     private const string FormatKey = "settings_format";
     private const long Format = 2;   // without it the game takes video.fast_boot for an old leftover and ignores it
@@ -69,7 +69,9 @@ public static class NativeConfig
             var also = new[] { shown is null ? now : null, second }.Where(name => name is not null).ToArray();
             if (also.Length > 0) notes[KeyPrefix + key.Key] = $"Also {string.Join(" and ", also)}, set in {KeysFile}.";
         }
-        return new(values, notes, string.Join('|', settingsRevision, gameRevision, keyRevision));
+        var (roomBytes, roomRevision) = Load(folder, RoomFile);
+        values[GameAdapter.PasswordId] = OptionValue.From(roomBytes is { Length: > 4 } ? GameAdapter.PasswordStored : "");
+        return new(values, notes, string.Join('|', settingsRevision, gameRevision, keyRevision, roomRevision));
     }
 
     private static (string? First, string? Second) KeyIn(IniDocument? keys, string key)
@@ -116,12 +118,12 @@ public static class NativeConfig
             else if (text.Length == 0) settings.Remove(section, key);
             else settings.Set(section, key, entry.IsSwitch ? TomlValue.Of(text == "true") : !entry.Number ? TomlValue.Of(text) : Number(entry, text));
         }
-        // A hack has a save folder of its own, below the ordinary one. A seed of the randomizer has one below that: the game sets
+        // A hack has a save folder of its own, below the ordinary one. A seed of the randomizer or an Archipelago room has one below that: the game sets
         // it at its start, and here it only goes away again with the randomizer.
         var written = settings.Get("memcard", "dir") is { Kind: TomlKind.String, Text.Length: > 0 } set ? set.Text : null;
         var seed = written is null ? "" : SeedFolder.Match(written).Value;
         var cards = written?[..^seed.Length];
-        if (!(after.TryGetValue("randomizer.enabled", out var shuffled) && GameOptions.TextOf(shuffled) == "true")) seed = "";
+        if (!(after.TryGetValue(seed.Length > 0 && seed[1] == 'r' ? "randomizer.enabled" : "archipelago.enabled", out var kept) && GameOptions.TextOf(kept) == "true")) seed = "";
         var ordinary = cards is null ? null : HackFolder.Replace(cards, "");
         var wanted = hackSaves is not null ? $"{ordinary ?? "saves"}/hacks/{hackSaves}{seed}" : seed.Length > 0 ? ordinary + seed : ordinary == "saves" && ordinary != written ? null : ordinary;
         if (wanted is null && written is not null) settings.Remove("memcard", "dir");
@@ -129,6 +131,13 @@ public static class NativeConfig
         Add(SettingsFile, settingsBytes, settingsRevision, settings.ToBytes());
         if (options.All.Any(entry => entry.Store == GameOptions.Store.Game)) Add(GameFile, gameBytes, gameRevision, game.ToBytes());
 
+        if (after.ContainsKey(GameAdapter.PasswordId) && Differs(GameAdapter.PasswordId))
+        {
+            changed = true;
+            var (old, revision) = Load(folder, RoomFile);
+            var text = GameOptions.Line(after[GameAdapter.PasswordId].GetString()!);
+            if (text != GameAdapter.PasswordStored) Add(RoomFile, old, revision, System.Text.Encoding.ASCII.GetBytes(text.Length == 0 ? "\n" : Dpapi.Protect(text) + "\n"));
+        }
         if (Keys.Any(key => Differs(KeyPrefix + key.Key)))
         {
             changed = true;
@@ -142,7 +151,10 @@ public static class NativeConfig
         return (edits, changed);
     }
 
-    private static readonly System.Text.RegularExpressions.Regex HackFolder = new(@"[\\/]hacks[\\/][^\\/]+$"), SeedFolder = new(@"[\\/]rando[\\/][^\\/]+$");
+    /// <summary>The room password the game would send.</summary>
+    public static string StoredPassword(string folder) => Load(folder, RoomFile).Bytes is { Length: > 4 } bytes ? Dpapi.Unprotect(System.Text.Encoding.ASCII.GetString(bytes).Trim()) : "";
+
+    private static readonly System.Text.RegularExpressions.Regex HackFolder = new(@"[\\/]hacks[\\/][^\\/]+$"), SeedFolder = new(@"[\\/](rando|ap)[\\/][^\\/]+$");
 
     private static TomlValue Number(GameOptions.Entry entry, string text)
     {

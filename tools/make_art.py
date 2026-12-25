@@ -39,6 +39,11 @@ def icon(logo):
     shade.paste((0, 8, 14, 190), at, letter.getchannel("A"))
     out.alpha_composite(shade.filter(ImageFilter.GaussianBlur(12)))
     out.alpha_composite(letter, at)
+    phone = Image.new("RGBA", (432, 432))                    # Android cuts its own shape out of the middle two thirds
+    small = letter.resize((letter.width * 270 // letter.height, 270), Image.LANCZOS)
+    phone.alpha_composite(small, ((432 - small.width) // 2, 81))
+    (ROOT / "launcher/android/Resources/mipmap-xxxhdpi").mkdir(parents=True, exist_ok=True)
+    phone.save(ROOT / "launcher/android/Resources/mipmap-xxxhdpi/icon_foreground.png")
     out.save(ROOT / "assets/bof3.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
     return out
 

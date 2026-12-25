@@ -40,7 +40,7 @@ DISC = {".cue", ".bin", ".chd", ".iso", ".img", ".mcd", ".mcr", ".srm", ".sav", 
         ".bps", ".emi", ".str", ".xa", ".c", ".pdb", ".log", ".psxrpl"}
 
 
-def licences(to):
+def licences(to, android=False):
     to.mkdir()
     for f in (ENGINE / "runtime/licenses").iterdir():
         shutil.copy2(f, to / f.name)
@@ -54,9 +54,10 @@ def licences(to):
             if f.is_file():
                 name = f"{core.name}-{f.parent.name + '-' if 'third_party' in f.parts else ''}{f.name}"
                 shutil.copy2(f, to / (name if name.endswith((".txt", ".md")) else name + ".txt"))
-    if LINUX:
+    if LINUX or android:
         shutil.copy2(Path(cache("SDL3_SOURCE_DIR")) / "LICENSE.txt", to / "SDL3-LICENSE.txt")
-        launcher_parts(to)
+        if LINUX:
+            launcher_parts(to)
         for f in (BUILD / "licenses").iterdir():         # curl and Mbed TLS
             shutil.copy2(f, to / f.name)
     else:

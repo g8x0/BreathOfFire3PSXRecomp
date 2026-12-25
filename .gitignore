@@ -88,3 +88,15 @@ psx_freeze_heartbeat.json
 /retroachievements.token
 launcher/desktop/bin/
 launcher/desktop/obj/
+# The room password the launcher keeps
+/archipelago.key
+
+# The Android app: the built game and its data files, made by tools/package.py --android
+/launcher/android/native/
+/launcher/android/package/
+launcher/android/bin/
+launcher/android/obj/
+launcher/tests/phone/bin/
+launcher/tests/phone/obj/
+*.keystore
+*.jks

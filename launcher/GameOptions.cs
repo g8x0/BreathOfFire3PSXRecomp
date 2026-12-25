@@ -25,6 +25,8 @@ public sealed class GameOptions
         public string Folder { get; init; } = "";
         /// <summary>Some choices are what this computer has. One that is gone means the default.</summary>
         public bool Found { get; init; }
+        /// <summary>False: of no use on a phone, so not shown there.</summary>
+        public bool Phone { get; init; } = true;
     }
 
     public IReadOnlyList<Entry> All { get; }
@@ -86,7 +88,7 @@ public sealed class GameOptions
                 : new();
             all.Add(new(row, store, number, start, when) { Fraction = number && row.Choices!.Any(choice => choice.Value.Contains('.')), Clash = option.TryGetProperty("clash", out var clash) ? clash.GetString()! : "",
                 Folder = option.TryGetProperty("folder", out var folder) ? folder.GetString()! : "",
-                Found = option.TryGetProperty("list", out _) });
+                Found = option.TryGetProperty("list", out _), Phone = !option.TryGetProperty("phone", out var phone) || phone.GetBoolean() });
         }
         return new(all, intros);
     }
