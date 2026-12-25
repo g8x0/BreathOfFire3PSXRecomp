@@ -84,6 +84,9 @@ public final class GameActivity extends SDLActivity {
         mLayout.postDelayed(() -> SDLActivity.onNativeKeyUp(key), 60);
     }
 
+    /** SDL makes its window with the bars of Android showing. Asked for this way it also hides them again after a swipe. */
+    void fillScreen() { SDLActivity.setWindowStyle(true); }
+
     /** The game closes as when its window is closed: everything is saved first. */
     void quit() { SDLActivity.nativeSendQuit(); }
 

@@ -16,6 +16,9 @@ public final class TouchLayoutTest {
                 for (TouchLayout.Item j : t.items) if (j.id > i.id)
                     check(Math.abs(i.cx - j.cx) >= i.hw + j.hw - 0.5f || Math.abs(i.cy - j.cy) >= i.hh + j.hh - 0.5f, at + ": " + TouchLayout.NAMES[i.id] + " overlaps " + TouchLayout.NAMES[j.id]);
             }
+            final TouchLayout.Item p = t.items[TouchLayout.PAD];
+            for (int k = 0; k < 4; k++) check(t.onPad(p.cx + (k == 0 ? 1 : k == 1 ? -1 : 0) * p.hw * 0.7f, p.cy + (k == 2 ? 1 : k == 3 ? -1 : 0) * p.hh * 0.7f), at + ": an arrow of the pad can be tapped");
+            check(!t.onPad(p.cx + p.hw * 1.1f, p.cy) && t.inPadZone(p.cx + p.hw * 1.1f, p.cy, 0), at + ": beside the pad it comes to the thumb");
             final String saved = t.encode(); final TouchLayout u = new TouchLayout(); u.defaults(form); check(u.decode(saved) && u.encode().equals(saved), "round trip");
             final TouchLayout.Item b = t.items[TouchLayout.B]; final float bx = b.cx - 30, by = b.cy - 20; t.moveTo(b, bx, by);
             check(Math.abs(b.cx - bx) <= 2.6f && Math.abs(b.cy - by) <= 2.6f, at + ": a dragged button lands where it was dropped");

@@ -61,7 +61,7 @@ final class TouchOverlay extends View {
     private int haptics, labels;
     private float opacity;
 
-    private boolean panel, options, editing, confirmQuit;
+    private boolean panel, options, editing, confirmQuit, canRewind;
     private TouchLayout.Item selected;
     private float grabX, grabY, pinchStart, pinchScale;
     private int insetL, insetT, insetR, insetB;
@@ -171,7 +171,7 @@ final class TouchOverlay extends View {
         if (!padHeld() && layout.inPadZone(f.x, f.y, deckTop)) {
             f.pad = true;
             final float room = Math.max(pad.hw * 0.72f, 64 * dp);
-            if (floating) { padCx = layout.padX(f.x, room); padCy = layout.padY(f.y, room); } else { padCx = pad.cx; padCy = pad.cy; }
+            if (floating && !layout.onPad(f.x, f.y)) { padCx = layout.padX(f.x, room); padCy = layout.padY(f.y, room); } else { padCx = pad.cx; padCy = pad.cy; }
             steer(f);
             return;
         }
@@ -295,7 +295,8 @@ final class TouchOverlay extends View {
             int s = 0;
             try { s = GameActivity.nativeState(); } catch (UnsatisfiedLinkError ignored) { }
             final boolean now = (s & 0x200) != 0;
-            if (now && !ready) { ready = true; sent = -1; send(); }
+            if (now && !ready) { ready = true; sent = -1; send(); game.fillScreen(); }
+            canRewind = (s & 0x1000) != 0;
             if ((s & 0x100) == 0) { if (controller) { controller = false; invalidate(); } }
             final int next = s & 0xFF, mode = s >> 10 & 3;
             if (mode != run) { run = mode; if (run != TouchLayout.RUN_HOLD) running = false; invalidate(); }
@@ -333,7 +334,10 @@ final class TouchOverlay extends View {
     /** Leaves the panel first, so the key reaches a running game. */
     private void command(int key) { closePanel(); game.tapKey(key); }
     /** The engine only takes this one once the game goes on again; while it stands still the key would be lost. */
-    private void rewind() { closePanel(); postDelayed(() -> game.tapKey(KeyEvent.KEYCODE_F8), 200); }
+    private void rewind() {
+        if (!canRewind) { android.widget.Toast.makeText(getContext(), "Rewind is off. Switch it on in Settings, on the Game page, then start the game again.", android.widget.Toast.LENGTH_LONG).show(); return; }
+        closePanel(); postDelayed(() -> game.tapKey(KeyEvent.KEYCODE_F8), 200);
+    }
 
     private void row(String title, String value, Runnable action) { row(title, value, action, false); }
     private void row(String title, String value, Runnable action, boolean strong) {

@@ -19,6 +19,7 @@
 #include <cstring>
 
 extern "C" int psx_rewind_is_open(void);
+extern "C" int psx_rewind_enabled(void);
 extern "C" void replay_host_set_fast_forward(int enabled);
 
 namespace {
@@ -26,7 +27,7 @@ constexpr uint32_t kGameMode = 0x80143B90, kAreaFlags = 0x80143F02, kMasks = 0x8
 enum { SPEAK = 0, RUN = 1, MENU = 2, VIEW = 3, CHANGE = 4, ACTION = 6, CONFIRM = 7, CANCEL = 8 };     /* places in kMasks */
 enum : uint32_t { A = 1, B = 2, X = 4, Y = 8, L = 16, R = 32, START = 64, SELECT = 128, UP = 256, RIGHT = 512, DOWN = 1024, LEFT = 2048 };
 enum State { UNKNOWN = 0, FIELD = 1, DIALOGUE = 2, IN_MENU = 3, BATTLE = 4, PANEL = 5, STATES = 6, WORLD = 7 };
-enum { CONTROLLER = 0x100, READY = 0x200, RUN_SHIFT = 10 };         /* 2 bits: 1 hold the button to run, 2 always runs */
+enum { CONTROLLER = 0x100, READY = 0x200, RUN_SHIFT = 10, REWIND = 0x1000 };         /* RUN: 2 bits, 1 hold the button to run, 2 always runs */
 
 std::atomic<uint32_t> s_pressed{0};
 std::atomic<int> s_state{UNKNOWN}, s_run{1}, s_paused{0};
@@ -86,7 +87,7 @@ int state_word() {
 #else
     const bool pad = false;
 #endif
-    return s | (pad ? CONTROLLER : 0) | (bof3_menu_is_ready() ? READY : 0) | s_run << RUN_SHIFT;
+    return s | (pad ? CONTROLLER : 0) | (bof3_menu_is_ready() ? READY : 0) | s_run << RUN_SHIFT | (psx_rewind_enabled() ? REWIND : 0);
 }
 
 /* For the test robot: a word in hex presses the buttons; answers the state. */

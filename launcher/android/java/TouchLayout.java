@@ -174,6 +174,9 @@ final class TouchLayout {
         return side >= -left && side < w * 0.36f && py > top + h * 0.28f;
     }
 
+    /** On the pad as it is drawn: there it stays where it is, so that its arrows can be tapped. Beside it, it comes to the thumb. */
+    boolean onPad(float px, float py) { final Item p = items[PAD]; return Math.hypot(px - p.cx, py - p.cy) <= p.hw * 1.05f; }
+
     /** A floating centre that always leaves the thumb room to push in every direction. */
     float padX(float px, float room) { return clamp(px, left + room, right - room); }
     float padY(float py, float room) { return clamp(py, top + room, bottom - room); }
