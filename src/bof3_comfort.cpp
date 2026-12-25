@@ -5,6 +5,7 @@
 #include "bof3_voice.h"
 #include "bof3_music.h"
 #include "bof3_options.h"
+#include "bof3_rando.h"
 #include "func_override.h"
 #include "mod_plugins.h"
 #include "cpu_state.h"
@@ -147,6 +148,7 @@ int vsync(CPUState *cpu) {
     bof3_music_step();
     bof3_fixes_step();
     bof3_definitive_step();
+    bof3_rando_step();
     bof3_notices_step();
     bof3_lifetime_step();
     bof3_voice_step();

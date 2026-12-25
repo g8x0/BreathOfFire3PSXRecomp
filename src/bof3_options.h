@@ -11,7 +11,7 @@ typedef struct Bof3Option {
     int bare;                       /* written without quotes in settings.toml */
     const char *def;
     const char *const *values, *const *labels;
-    int count;
+    int count;                      /* 0: free text, up to 64 characters */
     const char *when, *when_values; /* only of use while option `when` has one of these values ("a|b") */
     int clash;                      /* stays at its default while playing: 1 a hack, 2 any hack or translation, 3 a translation */
     const char *folder;             /* the folders in this one, beside the program, are choices too */

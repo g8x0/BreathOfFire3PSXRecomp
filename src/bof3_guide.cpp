@@ -2,6 +2,7 @@
  * fish. The hints are our own words for the route tools/robot walks through the whole story. Where things lie comes from
  * the game itself (bof3-decomp names the tables). */
 #include "bof3_guide.h"
+#include "bof3_rando.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -170,6 +171,7 @@ struct Register {
 
 bool bof3_guide_on() { return bof3_option_index("game.guide") != 0; }
 
+const char *bof3_guide_gene(int gene) { return kGenePlaces[gene].name; }
 std::string bof3_guide_next() {
     if (!running()) return "";
     int i = story();
@@ -186,7 +188,8 @@ std::vector<Bof3GuideRow> bof3_guide_rows(int list) {
     for (int i = 0; i < (int)std::size(kGenePlaces); ++i) {
         const bool found = bit(kGenes, i);
         genes += found;
-        if (list == GENES) rows.push_back({kGenePlaces[i].name, found ? "found" : "", kGenePlaces[i].where});
+        if (list == GENES) rows.push_back({kGenePlaces[i].name, found ? "found" : "",
+            bof3_rando_on() && bof3_rando_gene(i) != i ? "Somewhere else in this seed: where another gene used to lie." : kGenePlaces[i].where});
     }
     const std::vector<int> take = bof3_masters_met();
     for (int i = 0; i < (int)std::size(kMasterPlaces); ++i) {

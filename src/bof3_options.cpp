@@ -1,5 +1,6 @@
 /* The option table, bof3.ini, and the first settings.toml. */
 #include "bof3_options.h"
+#include "bof3_rando.h"
 #include "bof3_voice.h"
 
 #include <algorithm>
@@ -36,10 +37,16 @@ std::string trimmed(const std::string &s) {
     return a == std::string::npos ? "" : s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
 }
 
+/* Free text (the seed) is any line of up to 64 characters. */
 int index_of(const Bof3Option &o, const char *value) {
     for (int i = 0; i < o.count; ++i)
         if (!std::strcmp(o.values[i], value)) return i;
     return -1;
+}
+
+bool fits(const Bof3Option &o, const std::string &value) {
+    if (o.count) return index_of(o, value.c_str()) >= 0;
+    return value.size() <= 64 && value.find_first_of("\r\n") == std::string::npos;
 }
 
 /* Packs: each folder in `folder` is one more choice, called what the folder is called. */
@@ -91,7 +98,7 @@ void read_locked() {
         const std::string id = section + "." + trimmed(line.substr(0, eq)), value = trimmed(line.substr(eq + 1));
         const Bof3Option *o = bof3_option_find(id.c_str());
         if (!o || !o->own) g_unknown[id] = value;
-        else if (index_of(*o, value.c_str()) >= 0) g_values[id] = value;
+        else if (fits(*o, value)) g_values[id] = value;
     }
 }
 
@@ -217,8 +224,11 @@ const Bof3Option *bof3_option_find(const char *id) {
         if (!std::strcmp(o.id, id)) return &o;
     return nullptr;
 }
-const char *bof3_hack_name(void) { return hack().name.c_str(); }
-int bof3_hack_blocks(const Bof3Option *o) { return o->clash == 1 ? hack().kind == 2 : o->clash == 2 ? hack().kind != 0 : o->clash == 3 && hack().kind == 1; }
+const char *bof3_hack_name(void) { return bof3_rando_on() && !hack().kind ? "the randomizer" : hack().name.c_str(); }
+int bof3_hack_blocks(const Bof3Option *o) {
+    if (bof3_rando_on() && !std::strcmp(o->id, "retroachievements.enabled")) return 1;
+    return o->clash == 1 ? hack().kind == 2 : o->clash == 2 ? hack().kind != 0 : o->clash == 3 && hack().kind == 1;
+}
 int bof3_page_count(void) { return (int)(sizeof kPages / sizeof *kPages); }
 const char *bof3_page_label(int page) { return kPages[page][0]; }
 const char *bof3_page_about(int page) { return kPages[page][1]; }
@@ -229,6 +239,10 @@ const char *bof3_option_get(const char *id) {
     std::lock_guard<std::mutex> lock(g_mutex);
     read_locked();
     const auto it = g_values.find(id);
+    if (!o->count && it != g_values.end()) {                /* free text: a copy, because the menu may change it */
+        static thread_local std::string text;
+        return (text = it->second).c_str();
+    }
     return it == g_values.end() ? o->def : o->values[index_of(*o, it->second.c_str())];
 }
 
@@ -239,7 +253,7 @@ int bof3_option_index(const char *id) {
 
 int bof3_option_set(const char *id, const char *value) {
     const Bof3Option *o = bof3_option_find(id);
-    if (!o || !o->own || index_of(*o, value) < 0) return 0;
+    if (!o || !o->own || !fits(*o, value)) return 0;
     std::lock_guard<std::mutex> lock(g_mutex);
     read_locked();
     g_values[id] = value;
@@ -248,3 +262,6 @@ int bof3_option_set(const char *id, const char *value) {
     return 1;
 }
 }
+
+/* After everything above is ready, and before main() reads settings.toml. */
+static struct Start { Start() { bof3_rando_start(); } } s_start;

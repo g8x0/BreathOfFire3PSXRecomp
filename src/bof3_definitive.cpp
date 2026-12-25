@@ -6,6 +6,7 @@
  * saved state made with a switch on is no trouble either. Names are from bof3-decomp. */
 #include "bof3_memory.h"
 #include "bof3_options.h"
+#include "bof3_rando.h"
 #include "cpu_state.h"
 #include "func_override.h"
 #include "mod_plugins.h"
@@ -28,7 +29,8 @@ struct EnemyRow { Place places[6]; Field fields[15]; };
 struct GroupRow { uint8_t area, at, bytes[9]; int option; };
 enum { ZENNY = 0x10, EXP = 0x12, HP = 0x20, AP = 0x22, POWER = 0x24, DEFENCE = 0x26, AGILITY = 0x28, WISDOM = 0x2A };
 
-enum Option { LEVELS, MAGIC, BREATH, SWORDS, LEARNING, SKILLS, QUIET, RARE, LATE, DROPS, BOSSES, MASTERS, FAIRIES, SHOP, OPTIONS };
+enum Option { LEVELS, MAGIC, BREATH, SWORDS, LEARNING, SKILLS, QUIET, RARE, LATE, DROPS, BOSSES, MASTERS, FAIRIES, SHOP, OPTIONS,
+    SEED, SEED_FOR };                                               /* the randomizer: always, or only in place of `was` */
 const char *const kOptions[OPTIONS] = {"definitive.levels", "definitive.magic", "definitive.breath", "definitive.swords",
     "definitive.learning", "definitive.skills", "definitive.quiet", "definitive.rare", "definitive.late",
     "definitive.drops", "definitive.bosses", "definitive.masters", "definitive.fairies", "definitive.shop"};
@@ -40,7 +42,7 @@ constexpr uint32_t kGameMode = 0x80143B90, kArea = 0x80143F00;
 
 /* --- tables ------------------------------------------------------------------------------------------------------ */
 
-struct Change { uint32_t at; uint8_t was, now; int option; };       /* one byte; `was` comes from the player's disc */
+struct Change { uint32_t at; uint8_t was, now; int option; };       /* one byte; `was` is the disc's, or what SEED_FOR replaces */
 struct Table {
     uint32_t start = 0, size = 0;                                   /* what has to be there, byte for byte */
     std::vector<uint8_t> disc;
@@ -87,13 +89,33 @@ struct Maker {
 
 /* The game's own tables: always in memory from the title on. */
 constexpr uint32_t kLevelTable = 0x801CB8DC, kAbilities = 0x801CA70C, kWeapons = 0x801C90DC, kShops = 0x801CA28C;
-constexpr uint32_t kLevelTableSize = 7 * 99 * 8, kAbilitiesSize = 228 * 20, kWeaponsSize = 82 * 24, kShopsSize = 0x390;
+constexpr uint32_t kLevelTableSize = 7 * 99 * 8, kAbilitiesSize = 228 * 20, kWeaponsSize = 82 * 24, kShopsSize = 40 * 23;
 constexpr uint32_t kParchShelf = 0x348;                /* two of the things on sale in Parch */
 /* And two of a battle's: the effect every ability has, and how hard the abilities of an enemy are to learn. */
 constexpr uint32_t kEffects = 0x800B44F8, kEffectsSize = 0xE0, kOdds = 0x800B50DC, kOddsSize = 16;
 enum { SMOKE = 80, WARP = 111, DOUBLE_BLOW = 119, SCRAMASAX = 6, FLARE_SWORD = 9, ROYAL_SWORD = 24 };
 
 std::vector<Table> s_tables;
+
+/* What the randomizer sells and teaches. A spell is swapped for its partner wherever "Levels" may have moved it to. */
+void seed_tables() {
+    Table *levels = nullptr, *abilities = nullptr, *shops = nullptr, *other = nullptr;
+    for (Table &t : s_tables) (t.start == kLevelTable ? levels : t.start == kAbilities ? abilities : t.start == kShops ? shops : other) = &t;
+    std::vector<uint8_t> made;
+    if (shops && bof3_rando_table_shops(made = shops->disc))
+        for (uint32_t i = 0; i < shops->size; ++i)
+            if (made[i] != shops->disc[i]) shops->changes.push_back({shops->start + i, shops->disc[i], made[i], SEED});
+    if (levels && abilities && bof3_rando_table_spells(levels->disc, abilities->disc, made)) {
+        const std::vector<Change> moved = levels->changes;
+        const auto swap = [&](uint32_t at, uint8_t from) {
+            const uint32_t row = (at - kLevelTable) / 8, who = row / 99, column = (at - kLevelTable) % 8;
+            if (column < 6 || row % 99 == 0 || !from || made[who * 256 + from] == from) return;
+            levels->changes.push_back({at, from, made[who * 256 + from], SEED_FOR});
+        };
+        for (uint32_t i = 0; i < levels->size; ++i) swap(kLevelTable + i, levels->disc[i]);
+        for (const Change &c : moved) swap(c.at, c.now);
+    }
+}
 
 void make_tables() {
     Maker m;
@@ -137,6 +159,7 @@ void make_tables() {
         m.set(kShops + kParchShelf, 0x4D, 1, SHOP);
         m.set(kShops + kParchShelf + 2, 0x24, 1, SHOP);
         s_tables.push_back(m.table);
+        seed_tables();
     }
     if (archive_part("BIN/BATTLE/BATTLE.EMI", 15, m.part, m.load)) {
         m.open(kEffects, kEffectsSize);
@@ -163,6 +186,7 @@ bool present(const Table &t) {
         const uint8_t now = psx_mod_read_byte(t.start + i);
         while (next < t.changes.size() && t.changes[next].at < t.start + i) ++next;
         if (now == t.disc[i] || (t.start == kAbilities && i % 20 >= 18)) continue;   /* 18: a line of text, which bof3_descriptions.cpp may change */
+        if (t.start == kShops && i % 23 == 0) continue;              /* how many things: the fairies' shop grows */
         bool ours = false;
         for (size_t k = next; k < t.changes.size() && t.changes[k].at == t.start + i; ++k) ours |= now == t.changes[k].now;
         if (!ours) return false;
@@ -171,9 +195,15 @@ bool present(const Table &t) {
 }
 
 void put(const Table &t) {
-    for (const Change &c : t.changes) {
-        const uint8_t want = s_on[c.option] ? c.now : c.was;
-        if (psx_mod_read_byte(c.at) != want) psx_mod_write_byte(c.at, want);
+    for (size_t i = 0, end; i < t.changes.size(); i = end) {        /* all changes of one byte, the randomizer's last */
+        const uint32_t at = t.changes[i].at;
+        uint8_t want = t.disc[at - t.start];
+        for (end = i; end < t.changes.size() && t.changes[end].at == at; ++end)
+            if (const Change &c = t.changes[end]; c.option < OPTIONS && s_on[c.option]) want = c.now;
+        const uint8_t before = want;
+        for (size_t k = i; k < end; ++k)
+            if (const Change &c = t.changes[k]; c.option == SEED || (c.option == SEED_FOR && c.was == before)) want = c.now;
+        if (psx_mod_read_byte(at) != want) psx_mod_write_byte(at, want);
     }
 }
 
@@ -212,7 +242,20 @@ void make_enemies(int area) {
     for (const GroupRow &g : kGroups)
         if (g.area == area)
             for (uint32_t i = 0; i < 9; ++i) m.set(kGroupsAt + g.at * 9u + i, g.bytes[i], 1, g.option);
+    std::vector<uint8_t> groups(m.table.disc.begin(), m.table.disc.begin() + 0x48);
+    if (bof3_rando_map_groups(area, groups.data()))
+        for (uint32_t i = 0; i < 0x48; ++i) if (i % 9 != 8 && groups[i] != 0xFF) m.table.changes.push_back({kGroupsAt + i, m.table.disc[i], groups[i], SEED});
+    Bof3Thing drops[2];
+    for (uint32_t at = 0x48; at + kEnemySize <= m.table.size; at += kEnemySize)
+        if (bof3_rando_foe(&m.table.disc[at], drops))
+            for (uint32_t i = 0; i < 2; ++i)
+                if (drops[i].item) {
+                    const uint32_t to = at + 0x2C + 4 * i;
+                    m.table.changes.push_back({kGroupsAt + to, m.table.disc[to], drops[i].item, SEED});
+                    m.table.changes.push_back({kGroupsAt + to + 1, m.table.disc[to + 1], drops[i].type, SEED});
+                }
     s_enemies = m.table;
+    in_order(s_enemies);
 }
 
 /* A fight may mark a drop, so of this table only the names and what we change are compared. */
@@ -223,7 +266,9 @@ bool enemies_present() {
             if (psx_mod_read_byte(kGroupsAt + at + i) != s_enemies.disc[at + i]) return false;
     for (const Change &c : s_enemies.changes) {
         const uint8_t now = psx_mod_read_byte(c.at);
-        if (now != c.was && now != c.now) return false;
+        bool ours = now == s_enemies.disc[c.at - s_enemies.start];
+        for (const Change &other : s_enemies.changes) ours |= other.at == c.at && now == other.now;
+        if (!ours) return false;
     }
     return true;
 }

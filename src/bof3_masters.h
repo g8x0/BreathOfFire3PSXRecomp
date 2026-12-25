@@ -16,5 +16,6 @@ std::vector<int> bof3_masters_met();        /* those who already take pupils */
 std::string bof3_master_name(int master);   /* -1: "Nobody" */
 std::string bof3_master_effect(int master); /* what a level-up brings with them */
 std::string bof3_master_lesson(const Bof3Pupil &pupil, bool *ready);  /* what they teach next, and when */
+std::string bof3_masters_lessons();         /* one line for each master, for the spoiler file */
 void bof3_master_choose(int who, int master);
 bool bof3_master_learn(int who);    /* the lesson is given as soon as the game goes on */

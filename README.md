@@ -2,14 +2,14 @@
 
 **Breath of Fire III** (PlayStation, USA, SLUS-00422, version 1.0) as a native game, built on [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp) from your own disc.
 
-**Status: early.** It runs on Windows 10 and 11 (64-bit). Every one of the game's 200 areas loads, saving and loading work, and an automatic player has reached the ending, with shortcuts: weak enemies, few random battles and some restarts from saved points. No person has played it from start to finish yet, so keep more than one save.
+**Status: early.** It runs on Windows 10 and 11 (64-bit) and on 64-bit Linux, where nobody has played it yet beyond the start. Every one of the game's 200 areas loads, saving and loading work, and an automatic player has reached the ending, with shortcuts: weak enemies, few random battles and some restarts from saved points. No person has played it from start to finish yet, so keep more than one save.
 
 > **Bring your own disc.** No game data, BIOS, music, hack or translation is in this repository or will be in any release.
 
 ## Playing it
 
-1. Download the zip from the [releases page](https://github.com/rages4calm/BreathOfFire3PSXRecomp/releases) and unpack it into a folder of its own, one you can write to (not Program Files).
-2. Start **Breath of Fire III Companion**. It needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64); Windows offers the download if it is missing.
+1. Download the zip from the [releases page](https://github.com/rages4calm/BreathOfFire3PSXRecomp/releases) and unpack it into a folder of its own, one you can write to (not Program Files). On Linux, take the AppImage or the Linux zip instead.
+2. Start **Breath of Fire III Companion**. It needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64); Windows offers the download if it is missing. The Linux version has it inside.
 3. Choose your disc: the `.cue` file with its `.bin` files beside it, or a `.chd`. It must be the USA version. The launcher checks it once and never changes it.
 4. Press Play. In the game, Esc (on a controller: the guide button, or both sticks pressed in) opens the settings. Alt+Enter switches to full screen.
 
@@ -33,11 +33,12 @@ If something goes wrong, please [open an issue](https://github.com/rages4calm/Br
 - [Text read aloud and large captions](docs/READ_ALOUD.md): conversations, battles and level-ups, with any voice installed in Windows (on Linux, the desktop's own voice)
 - [RetroAchievements](docs/RETROACHIEVEMENTS.md) in Casual mode (new: not yet proven with a real unlock)
 - [Picture packs](docs/PICTURES.md) and [music packs](docs/MUSIC.md) made by players, and a jukebox with every song of the game
+- [Randomizer](docs/RANDOMIZER.md): chests, hiding places, shops, enemy drops, dragon genes, spells, lessons, enemy groups and music, each with its own switch. Story items never move, so every seed can be finished
 - Clearer descriptions, treasure hints, help with the minigames, studying with masters from the menu
 
 ## Planned
 
-- Randomizer, then Archipelago
+- Archipelago, and an Android version
 
 It plays like the original until you turn something on. Every option is in the Breath of Fire III Companion launcher and in the in-game menu.
 

@@ -242,6 +242,9 @@ class Explorer:
         g.peace = self.random.random() > 0.1     # now and then a random fight, not at every step
         if minigames.afloat(g):
             return self.sail()
+        if g.u16(0x80143F00) == 189:             # the open desert: nobody is ever "free" there
+            done = minigames.desert(g)
+            return self.news("the desert"), (189, "do", "desert", str(done))
         if not g.state()["free"]:
             if not g.play_on(30000):
                 g.shot("stuck")

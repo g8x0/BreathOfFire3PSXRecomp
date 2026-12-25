@@ -12,5 +12,6 @@ struct Bof3GuideRow {
 
 bool bof3_guide_on();
 std::vector<Bof3GuideRow> bof3_guide_rows(int list);    /* 0: the first page */
+const char *bof3_guide_gene(int gene);   /* its name */
 std::string bof3_guide_next();          /* what the story wants, "" when no game is running */
 int bof3_things_left();                 /* chests and hiding places on this map, -1: nobody walks around (bof3_notices.cpp) */

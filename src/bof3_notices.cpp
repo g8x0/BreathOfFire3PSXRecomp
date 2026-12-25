@@ -2,6 +2,7 @@
  * something new to teach (that one is in bof3_masters.cpp). Names and numbers are from bof3-decomp. */
 #include "bof3_guide.h"
 #include "bof3_options.h"
+#include "bof3_rando.h"
 #include "cpu_state.h"
 #include "func_override.h"
 #include "host_osd.h"
@@ -33,6 +34,7 @@ bool s_shop = false;
 bool bit(uint32_t at, int n) { return psx_mod_read_byte(at + n / 8) >> (n % 8) & 1; }
 
 int spawn_spot(CPUState *cpu) {
+    bof3_rando_spot(cpu->gpr[4]);
     const int map = psx_mod_read_half(kArea), n = psx_mod_read_byte(cpu->gpr[4] + 8);
     if (map != s_map) s_count = 0;
     s_map = map;

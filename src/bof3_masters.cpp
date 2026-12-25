@@ -8,6 +8,7 @@
 
 #include "bof3_music.h"
 #include "bof3_options.h"
+#include "bof3_rando.h"
 #include "cpu_state.h"
 #include "func_override.h"
 #include "host_osd.h"
@@ -70,6 +71,7 @@ std::string text(uint32_t at, uint32_t size) {
         char c = (char)psx_mod_read_byte(at + i);
         if (!c) break;
         if (c == (char)0xFF) c = ' ';
+        if (c == (char)0x8E) c = '\'';
         if (c < 32 || c > 126) return "";
         s += c;
     }
@@ -81,10 +83,12 @@ std::string ability(int n) {
     return s.empty() ? "a skill" : s;
 }
 int studied(int who) { return (uint8_t)(psx_mod_read_byte(record(who) + kLevel) - psx_mod_read_byte(record(who) + kSince)); }
+/* What a lesson is about: with the randomizer, another master's. */
+int taught(const Lesson &l) { return bof3_rando_lesson(l.ability); }
 /* The next thing this master has not taught anybody yet. */
 const Lesson *next_lesson(const Master &m) {
     for (const Lesson &l : m.lessons)
-        if (l.ability && !bit(kLearned, l.ability)) return &l;
+        if (l.ability && !bit(kLearned, taught(l))) return &l;
     return nullptr;
 }
 bool formation_known(const Master &m) { return m.formation == kLangLyre ? bit(kLyre, 0x6C % 8) : psx_mod_read_byte(kFormations) >> m.formation & 1; }
@@ -127,9 +131,9 @@ int update_field(CPUState *cpu) {
         const int levels = studied(who);
         if (m.formation < 0) {
             for (const Lesson &l : m.lessons)
-                if (l.ability && levels >= l.after && !bit(kLearned, l.ability) &&
-                    psx_mod_call_guest(cpu, kAbilityAdd, kUpdateField, l.ability, who, 0, 0) & 0xFF)
-                    set_bit(kLearned, l.ability);
+                if (l.ability && levels >= l.after && !bit(kLearned, taught(l)) &&
+                    psx_mod_call_guest(cpu, kAbilityAdd, kUpdateField, (uint32_t)taught(l), who, 0, 0) & 0xFF)
+                    set_bit(kLearned, taught(l));
         } else if (levels >= 3 && !formation_known(m)) {
             if (m.formation != kLangLyre) psx_mod_write_byte(kFormations, (uint8_t)(psx_mod_read_byte(kFormations) | 1 << m.formation));
             else if (psx_mod_call_guest(cpu, kItemAdd, kUpdateField, 3, 22, 1, 0) & 0xFF) set_bit(kLyre, 0x6C % 8);
@@ -138,8 +142,24 @@ int update_field(CPUState *cpu) {
     return 0;
 }
 
+/* The master's own screen has the lessons in a table, which is in memory while the screen is. */
+constexpr uint32_t kLessonStart = 0x801D3960, kLessonTable = 0x801D4088, kLessonsEach = 6;      /* Master_LessonStart, s_MenuMasterSkills */
+int lesson_start(CPUState *) {
+    if (!bof3_rando_on()) return 0;
+    for (uint32_t m = 0; m < (uint32_t)kCount; ++m)
+        for (uint32_t i = 0; i < 5; ++i)                /* is this that screen, and not another one in the same memory? */
+            if (const Lesson &l = kMasters[m].lessons[i]; l.ability && psx_mod_read_byte(kLessonTable + (m * kLessonsEach + i) * 2) != l.after) return 0;
+    for (uint32_t m = 0; m < (uint32_t)kCount; ++m)
+        for (uint32_t i = 0; i < 5; ++i)
+            if (const Lesson &l = kMasters[m].lessons[i]; l.ability) psx_mod_write_byte(kLessonTable + (m * kLessonsEach + i) * 2 + 1, (uint8_t)taught(l));
+    return 0;
+}
+
 struct Register {
-    Register() { func_override_add("bof3.comfort.masters", kUpdateField, update_field, FO_CREDIT_SELF); }
+    Register() {
+        func_override_add("bof3.rando.lesson", kLessonStart, lesson_start, FO_CREDIT_SELF);
+        func_override_add("bof3.comfort.masters", kUpdateField, update_field, FO_CREDIT_SELF);
+    }
 } s_register;
 
 } // namespace
@@ -191,7 +211,7 @@ std::string bof3_master_lesson(const Bof3Pupil &p, bool *ready) {
         const Lesson *l = next_lesson(m);
         if (!l) return "Has nothing more to teach.";
         after = l->after;
-        what = ability(l->ability);
+        what = ability(taught(*l));
     }
     if (levels >= after) {
         if (ready) *ready = true;
@@ -199,6 +219,15 @@ std::string bof3_master_lesson(const Bof3Pupil &p, bool *ready) {
     }
     const int left = after - levels;
     return "Teaches " + what + " in " + std::to_string(left) + (left == 1 ? " level." : " levels.");
+}
+std::string bof3_masters_lessons() {
+    std::string s;
+    for (const Master &m : kMasters) {
+        std::string line;
+        for (const Lesson &l : m.lessons) if (l.ability) line += (line.empty() ? "" : ", ") + ability(taught(l));
+        if (!line.empty()) s += std::string("  ") + m.name + ": " + line + "\n";
+    }
+    return s;
 }
 void bof3_master_choose(int who, int master) {
     const uint32_t at = record(who);

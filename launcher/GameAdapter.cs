@@ -220,6 +220,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         foreach (var entry in options.All)
             if (options.Reason(entry, values) is { } reason) answer.Disable(entry.Id, reason);
         foreach (var (id, note) in notes) answer.Note(id, note);
+        if (Shuffled(values)) answer.Disable("retroachievements.enabled", "Achievements are off with the randomizer.");
         CheckHackOptions(answer, values);
         if (Text(values, DiscId) is { Length: > 0 } path) answer.Note(DiscId, disc.Look(path).Message);
         return answer;

@@ -301,6 +301,18 @@ try
         controller.Commit(GameAdapter.PlayId, On("original"));
         Check(File.ReadAllText(state) == Before && !File.ReadAllText(settings).Contains("hacks") && NativeConfig.CardPath(folder, 1) == Path.Combine(folder, "saves", "card1.mcd"), "the original game has everything back: " + File.ReadAllText(state));
         Check(adapter.GameFor(profile, controller.Snapshot.Values) is { GameId: 11269 } && adapter.BlockedReason(profile, controller.Snapshot.Values) is null, "achievements with the original game");
+        // The randomizer: the seed is free text, the save folder the game sets stays while it is on and goes with it
+        controller.Commit("randomizer.enabled", OptionValue.From(true));
+        controller.Commit("randomizer.seed", OptionValue.From("  Teepo, was = here  "));
+        Check(File.ReadAllLines(Path.Combine(folder, "bof3.ini")).Contains("seed=Teepo, was = here"), "the seed is one line of the game's file: " + File.ReadAllText(Path.Combine(folder, "bof3.ini")));
+        Check(new LauncherController(adapter).Snapshot.Values["randomizer.seed"].GetString() == "Teepo, was = here", "and is read again");
+        Check(adapter.GameFor(profile, controller.Snapshot.Values) is null && adapter.BlockedReason(profile, controller.Snapshot.Values)!.Contains("randomizer"), "no achievements with the randomizer");
+        File.WriteAllText(settings, File.ReadAllText(settings).Replace("[memcard]", "[memcard]\ndir = \"saves/rando/ABCD1234\""));
+        controller = new(adapter);
+        controller.Commit("randomizer.shops", OptionValue.From(true));
+        Check(File.ReadAllText(settings).Contains("\"saves/rando/ABCD1234\"") && NativeConfig.CardPath(folder, 1).Contains("ABCD1234"), "the seed's own saves stay while it is played");
+        controller.Commit("randomizer.enabled", OptionValue.From(false));
+        Check(!File.ReadAllText(settings).Contains("rando") && NativeConfig.CardPath(folder, 1) == Path.Combine(folder, "saves", "card1.mcd"), "and the ordinary ones are back after it: " + File.ReadAllText(settings));
         adapter.CredentialStore(profile).Save(new("Tester", "made-up"));
         Check(File.ReadAllLines(Path.Combine(folder, "retroachievements.token")) is ["Tester", "made-up", ..], "the sign-in is left where the game reads it");
         adapter.CredentialStore(profile).Clear();

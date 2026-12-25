@@ -3,6 +3,7 @@
  * scene that asks for a song of its own still gets it. */
 #include "bof3_music.h"
 #include "bof3_options.h"
+#include "bof3_rando.h"
 
 #include "cpu_state.h"
 #include "func_override.h"
@@ -17,6 +18,7 @@ constexpr uint32_t kGameMode = 0x80143B90, kNowPlaying = 0x80145029, kTracks = 0
 constexpr uint32_t kEnterArea = 0x8019FAA0, kEnterAreaEnd = kEnterArea + 0x400, kStart = 0x80161B24;
 constexpr uint32_t kRequest = 0x80161BBC, kPlay = 0x80161C20, kStop = 0x8015D404, kLoaded = 0x80162D00;
 constexpr uint32_t kSelectEntryMusic = 0x801A0380, kEntryMusic = 0x80143F1F, kUpdateField = 0x80197378;
+constexpr uint32_t kFlags = 0x80145E90 + 0x3C8;     /* of g_Game */
 constexpr int kNone = 0xFF;
 
 const struct { const char *name; int track; } kNames[] = {
@@ -32,9 +34,12 @@ bool s_loading = false;
 
 /* The party leaves for another place, and the game looks up its song: the chosen one stays on instead. */
 int entry_music(CPUState *cpu) {
-    if (!s_song) return 0;
+    if (!s_song && !bof3_rando_on()) return 0;
     func_override_call_original(cpu);
-    const int track = psx_mod_read_byte(kEntryMusic), chosen = kNames[s_song - 1].track;
+    int track = psx_mod_read_byte(kEntryMusic);
+    if (!(psx_mod_read_half(kFlags) & 0x80)) track = bof3_rando_track(track);       /* the flag: what plays now goes on */
+    if (!s_song) { psx_mod_write_byte(kEntryMusic, (uint8_t)track); return 1; }
+    const int chosen = kNames[s_song - 1].track;
     s_looked = track;
     if (track != kNone) psx_mod_write_byte(kEntryMusic, (uint8_t)chosen);
     return 1;

@@ -19,6 +19,7 @@
 #include "bof3_masters.h"
 #include "bof3_music.h"
 #include "bof3_options.h"
+#include "bof3_rando.h"
 #include "bof3_voice.h"
 #include "psx_menu_host.h"
 #include "psx_sdl.h"
@@ -125,7 +126,11 @@ bool usable(const Bof3Option &o) {
     return all.find("|" + value_of(*other) + "|") != std::string::npos;
 }
 void set_value(const Bof3Option &o, const std::string &value) {
-    if (o.own) { bof3_option_set(o.id, value.c_str()); return; }
+    if (o.own) {
+        bof3_option_set(o.id, value.c_str());
+        if (!std::strncmp(o.id, "randomizer.", 11)) { m.restart = true; m.note = "Starts a new game when the game restarts."; }
+        return;
+    }
     const int done = value.empty() ? m.host->setting_reset(o.id) : m.host->setting_set(o.id, value.c_str());
     if (done == PSX_MENU_SETTING_AT_RESTART) { m.restart = true; m.note = "Starts working after a restart."; }
     else if (done == PSX_MENU_SETTING_REFUSED) m.note = "This cannot be changed right now.";
@@ -201,6 +206,10 @@ void build() {
             const std::string value = bof3_hack_blocks(o) ? o->def : value_of(*o);
             const int at = choice_of(*o, value);
             r.value = at >= 0 ? o->labels[at] : value;
+            if (!o->count) {                            /* the seed: written in the launcher, drawn anew here */
+                r.value = value.empty() ? "a new one" : value.size() > 24 ? value.substr(0, 22) + ".." : value;
+                r.help = "Left or right makes up a new one. The same seed with the same choices is the same game for everybody. The launcher takes a seed of a friend.";
+            }
             if (!m.list) m.rows.push_back(r);
         }
         if (m.page == achievements_page()) {
@@ -266,7 +275,7 @@ void paint(int fb_w, int fb_h) {
     fill(x, 0, 1, m.h, kStoneDark); fill(x + 1, 0, 1, m.h, kStone); fill(x + w - 2, 0, 1, m.h, kStone); fill(x + w - 1, 0, 1, m.h, kStoneDark);
     write(left, 8, "SETTINGS", kGold, 2);
     if (m.restart) write(right - width("Restart to apply"), 12, "Restart to apply", kDim);
-    else if (const std::string playing = std::string(bof3_hack_name()).substr(0, (size_t)(right - left - 144) / 8); !playing.empty()) write(right - width(playing), 12, playing, kDim);
+    else if (const std::string playing = (bof3_rando_on() ? "Seed " + bof3_rando_seed() : std::string(bof3_hack_name())).substr(0, (size_t)(right - left - 144) / 8); !playing.empty()) write(right - width(playing), 12, playing, kDim);
     fill(x + 2, 30, w - 4, 1, kStoneDark);
     /* tabs */
     g_tabs.clear();
@@ -345,7 +354,7 @@ void paint(int fb_w, int fb_h) {
     } else if (!m.rows.empty()) {
         const Row &r = m.rows[m.row];
         std::string help = r.help;
-        if (r.option && bof3_hack_blocks(r.option)) help = std::string("Not with ") + bof3_hack_name() + (r.option->clash == 1 ? ", which brings its own changes." : ": only for the original English game.");
+        if (r.option && bof3_hack_blocks(r.option)) help = std::string("Not with ") + bof3_hack_name() + (bof3_rando_on() && r.option->clash == 2 ? "." : r.option->clash == 1 ? ", which brings its own changes." : ": only for the original English game.");
         else if (r.option && !r.live) help = std::string("Needs \"") + bof3_option_find(r.option->when)->label + "\". " + help;
         int ty = y;
         for (const auto &line : wrap(help, (right - left) / 8)) { if (ty + 8 < m.h - kFoot) write(left, ty, line, kText); ty += 11; }
@@ -451,6 +460,7 @@ void change(const Row &r, int by) {
     if (!r.live) return;
     m.note.clear();
     const Bof3Option &o = *r.option;
+    if (!o.count) { set_value(o, bof3_rando_new_seed()); build(); return; }
     int at = choice_of(o, value_of(o));
     at = at < 0 ? 0 : (at + by + o.count) % o.count;
     set_value(o, o.values[at]);
