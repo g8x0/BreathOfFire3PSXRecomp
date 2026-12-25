@@ -1,49 +1,364 @@
 <h1 align="center"><img src="docs/images/logo.png" alt="Breath of Fire III Recomp" width="720"></h1>
 
-**Breath of Fire III** (PlayStation, USA, SLUS-00422, version 1.0) as a native game, built on [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp) from your own disc.
+**Breath of Fire III** (PlayStation, USA) as a native game for Windows and Linux: widescreen up to 32:9, 3D up to 16 times sharper, smooth
+motion, save anywhere, rewind, a Field Guide, a randomizer, Archipelago, music and picture packs, hacks and translations, and about a hundred
+settings, all changed in the launcher or **while you play with Esc**. It is built on [psxrecomp](https://github.com/RetroPortingToolKit/psxrecomp) from your own disc.
 
-**Status: early.** It runs on Windows 10 and 11 (64-bit) and on 64-bit Linux, where nobody has played it yet beyond the start. Every one of the game's 200 areas loads, saving and loading work, and an automatic player has reached the ending, with shortcuts: weak enemies, few random battles and some restarts from saved points. No person has played it from start to finish yet, so keep more than one save.
+**It plays like the original until you turn something on.** You never edit a file.
 
-> **Bring your own disc.** No game data, BIOS, music, hack or translation is in this repository or will be in any release.
+[**Download**](https://github.com/rages4calm/BreathOfFire3PSXRecomp/releases/latest) · [**Is it supported?**](#is-it-supported) · [Quick start](#quick-start) · [Esc menu](#the-in-game-menu-press-esc) ·
+[Features](#features) · [Controls](#controls) · [Launcher](#the-companion-launcher) · [**FAQ**](#faq) · [Every setting](docs/SETTINGS.md) · [Report a bug](https://github.com/rages4calm/BreathOfFire3PSXRecomp/issues/new/choose)
 
-## Playing it
+**Discord:** `chrono.trigger` (project author) · [**R.A.I.D. — Retro AI Development**](https://discord.gg/Ad9BwSzctP)
 
-1. Download the zip from the [releases page](https://github.com/rages4calm/BreathOfFire3PSXRecomp/releases) and unpack it into a folder of its own, one you can write to (not Program Files). On Linux, take the AppImage or the Linux zip instead.
-2. Start **Breath of Fire III Companion**. It needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64); Windows offers the download if it is missing. The Linux version has it inside.
-3. Choose your disc: the `.cue` file with its `.bin` files beside it, or a `.chd`. It must be the USA version. The launcher checks it once and never changes it.
-4. Press Play. In the game, Esc (on a controller: the guide button, or both sticks pressed in) opens the settings. Alt+Enter switches to full screen.
+<p align="center">
+  <img src="docs/images/ultrawide-harbor.jpg" alt="The harbor of Parch in 32:9 ultrawide" width="98%">
+</p>
+<p align="center">
+  <img src="docs/images/ultrawide-battle.jpg" alt="A lightning spell in battle, in 32:9" width="98%">
+</p>
 
-The game saves on its own memory cards, in the `saves` folder. An update keeps your saves and settings. You need a graphics card with OpenGL 3.3.
+> **You need your own disc of the game.** No game data, BIOS, music, hack or translation is in this repository or in any release.
 
-If something goes wrong, please [open an issue](https://github.com/rages4calm/BreathOfFire3PSXRecomp/issues) and say where you were in the story, but don't attach disc files or saves with other people's data in them.
+> **This is the first public version, so please test it.** Every area of the game loads, and an automatic player reached the ending, with weakened
+> enemies and other shortcuts. **No person has played it from start to finish yet.** Keep more than one save, and [tell us](https://github.com/rages4calm/BreathOfFire3PSXRecomp/issues/new/choose) what breaks.
 
-## Works now
+## Is it supported?
 
-- Widescreen up to 32:9 with real picture at the sides, 3D up to 16 times sharper, and smooth motion at 60 pictures a second
-- Rewind, fast-forward and save states (a save state may not load after an update; the saves you make at a diary always do)
-- The changes of Definitive Edition, each with its own switch
-- Whole hacks and fan translations from your own files: add the patch in the launcher (`.xdelta`, `.ppf`, a `.zip` or `.7z`, or a disc you patched). Each has its own saves, and your disc is not changed
-- A guard at McNeil's manor who freezes the original game when spoken to now answers
-- Correct directions for the Desert of Death, a compass and a short way
-- The mouse: point and click in every menu and in battle, hold to walk. Circle or cross for yes and back
-- Always run (or run twice as fast), a bag that keeps itself in order, experience for the characters who stay behind
-- Less flashing, filters for colour-blind players, brightness and colour, a soft glow, and old-screen looks
-- Field Guide in the settings menu: what to do next, where the dragon genes, masters and fish are, and what can be lost for good. It reads your own game
-- [Lifetime numbers and a speedrun timer](docs/STATS.md) with splits, for those who want them
-- [Text read aloud and large captions](docs/READ_ALOUD.md): conversations, battles and level-ups, with any voice installed in Windows (on Linux, the desktop's own voice)
-- [RetroAchievements](docs/RETROACHIEVEMENTS.md) in Casual mode (new: not yet proven with a real unlock)
-- [Picture packs](docs/PICTURES.md) and [music packs](docs/MUSIC.md) made by players, and a jukebox with every song of the game
-- [Randomizer](docs/RANDOMIZER.md): chests, hiding places, shops, enemy drops, dragon genes, spells, lessons, enemy groups and music, each with its own switch. Story items never move, so every seed can be finished
-- [Archipelago](docs/ARCHIPELAGO.md) built in: share the items of chests, hiding places, dragon genes and four story items with players of other games
-- Clearer descriptions, treasure hints, help with the minigames, studying with masters from the menu
+| | Supported? | How |
+|---|---|---|
+| **Windows 10 and 11** (64-bit) | **Yes** | [Quick start](#quick-start) |
+| **Linux** (64-bit), Steam Deck | **Yes, new** | It starts on six distributions in our tests. Nobody has played it there yet: [docs/LINUX.md](docs/LINUX.md) |
+| **Android** | **Coming** | The app exists and runs in an emulator. It comes once it has been tried on real phones: [docs/ANDROID.md](docs/ANDROID.md) |
+| **Mac** | **No** | |
+| **Widescreen** 16:9, 21:9, 32:9 | **Yes** | Page **Picture** |
+| **Definitive Edition's changes**, one by one | **Yes, built in** | 14 switches on the page **Definitive** |
+| **Whole hacks**, such as Definitive Edition 1.5 or Path of a Goddess 2.0 | **Yes** | Your own download, on **Hacks & languages** |
+| **Fan translations** | **Should work** | Added the same way. We have not tried a real one yet: [tell us](https://github.com/rages4calm/BreathOfFire3PSXRecomp/issues) |
+| **Randomizer, Archipelago** | **Yes, built in** | Their own pages |
+| **RetroAchievements** | **Built in, Casual only** | No real unlock has been earned with it yet |
+| **Controllers** | **Yes** | Xbox, PlayStation and others. Plug in and play, or change the buttons in the launcher |
+| **European or Japanese discs** | **No** | The game needs the USA version |
 
-## Planned
+### What works together
 
-- An Android version with buttons on the screen. It starts and plays in an emulator; nobody has tried it on a real phone yet
+| | Original game | English hack | Translation |
+|---|---|---|---|
+| Widescreen, sharp 3D, smooth motion, save states, rewind | ✅ | ✅ | ✅ |
+| Speed of text and battles, random battles, experience, zenny | ✅ | ✅ | ✅ |
+| Fixes, Field Guide, mouse, music and picture packs, stats and timer | ✅ | ✅ | ✅ |
+| Read aloud and captions | ✅ | ✅ | ❌ |
+| The switches of the **Definitive** page, Randomizer, Archipelago | ✅ | ❌ | ❌ |
+| Clear descriptions, RetroAchievements | ✅ | ❌ | ❌ |
 
-It plays like the original until you turn something on. Every option is in the Breath of Fire III Companion launcher and in the in-game menu.
+**Not together:** the randomizer and Archipelago, and achievements with either of them. **You don't have to remember this:** what does not fit
+your choice is **greyed out and says why**. Each hack, translation, seed and room has saves of its own.
 
-[RecompLauncher](https://recomplauncher.com) can start the game too: the download has the `recomplauncher.json` it reads. `--data-dir FOLDER` keeps saves, settings and packs in another folder than the program.
+## Quick start
+
+1. Download `breathoffire3-x.y.z-windows-x64.zip` from the [**latest release**](https://github.com/rages4calm/BreathOfFire3PSXRecomp/releases/latest) and unzip it into a folder of its own, one you can
+   write to (not Program Files).
+2. Run **Breath of Fire III Companion.exe**, choose your own **Breath of Fire III (USA)** disc and press **Play**. The disc is a `.cue` file with its `.bin`
+   files beside it, or a `.chd`. It is checked once and never changed.
+3. In the game press **Esc** (on a controller the **guide button**, or **both sticks pressed in**). Try **Picture shape: 16:9**, **3D sharpness: 4x** and
+   **Smooth motion** first.
+
+The Companion needs Microsoft's free [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64); Windows offers the download if it is missing.
+The game needs a graphics card with OpenGL 3.3. **No BIOS file is needed.**
+
+Updates come from the Companion's **Updates** page and keep your saves and settings.
+
+**Linux and Steam Deck:** open `BreathOfFire3-x.y.z-Linux-x64.AppImage`, or unzip `breathoffire3-x.y.z-linux-x64.zip`. Nothing else has to be installed.
+More in [docs/LINUX.md](docs/LINUX.md).
+
+**RecompLauncher:** the download has the file [RecompLauncher](https://recomplauncher.com) needs, with 91 of the settings. Add the unzipped folder there as a build of your own.
+
+## The original and this, at the same spot
+
+<p align="center">
+  <img src="docs/images/original-and-enhanced.jpg" alt="The world map near Wyndia: the original picture on the left, 16:9 with sharp 3D on the right" width="98%">
+</p>
+<p align="center">
+  <img src="docs/images/original-and-enhanced-2.jpg" alt="A path on Mount Zublo: the original picture on the left, 16:9 with sharp 3D on the right" width="98%">
+</p>
+
+The characters keep their original pixels. The world behind them is drawn sharper, and at the sides you see more of the real map, never a stretched or mirrored one.
+
+## The in-game menu: press Esc
+
+Changes show at once. The menu has nearly everything the launcher has; choosing files and changing keys are in the launcher only.
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/esc-picture.png" alt="In-game settings: Picture"><br><b>Picture</b></td>
+    <td width="50%" align="center"><img src="docs/images/esc-comfort.png" alt="In-game settings: Comfort"><br><b>Comfort</b></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/esc-guide.png" alt="In-game settings: Field Guide"><br><b>Field Guide</b></td>
+    <td width="50%" align="center"><img src="docs/images/esc-definitive.png" alt="In-game settings: Definitive"><br><b>Definitive</b></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/esc-randomizer.png" alt="In-game settings: Randomizer"><br><b>Randomizer</b></td>
+    <td width="50%" align="center"><img src="docs/images/esc-saves.png" alt="In-game settings: Save states"><br><b>Save states</b></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>Show more pages (6)</b></summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/esc-fixes.png" alt="In-game settings: Fixes"><br><b>Fixes</b></td>
+    <td width="50%" align="center"><img src="docs/images/esc-game.png" alt="In-game settings: Game"><br><b>Game</b></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/esc-reading.png" alt="In-game settings: Reading"><br><b>Reading</b></td>
+    <td width="50%" align="center"><img src="docs/images/esc-archipelago.png" alt="In-game settings: Archipelago"><br><b>Archipelago</b></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/esc-jukebox.png" alt="In-game settings: Jukebox"><br><b>Jukebox</b></td>
+    <td width="50%" align="center"><img src="docs/images/esc-stats.png" alt="In-game settings: Stats"><br><b>Stats</b></td>
+  </tr>
+</table>
+
+</details>
+
+**[Every setting, its choices and what it does](docs/SETTINGS.md)**
+
+## Features
+
+| | |
+|---|---|
+| **Picture** | [Widescreen up to 32:9](#picture) · 3D up to 16x · steady 3D · smooth motion · old-screen looks · colour-blind filters |
+| **Play** | [Always run](#play) · fast or instant text · battle speed to 4x · random battles from none to 4x · experience and zenny to 16x · mouse |
+| **Saving and time** | [12 save states with pictures](#saving-and-time) · rewind · fast-forward · speedrun timer · lifetime numbers |
+| **Help** | [Field Guide](#help) · compass for the Desert of Death · help with the small games · clear descriptions · enemy HP · things left to find |
+| **Fixes** | [A freeze of the original game](#fixes-for-the-original) · wrong directions in the desert · bugs of battles, each with a switch |
+| **New games** | [Definitive Edition's changes](#new-ways-to-play) · whole hacks and translations · randomizer · Archipelago multiworld |
+| **Sound and reading** | [Music packs](#sound-and-reading) · jukebox with every song · text read aloud · large captions |
+| **Services** | [RetroAchievements](docs/RETROACHIEVEMENTS.md) (Casual) · updates with one button · save backups · memory cards from emulators |
+
+### Picture
+
+- **Widescreen** in 16:9, 21:9, 32:9 or fitted to your window. Maps, battles and spells fill the sides with real picture. Menus and movies keep their shape.
+- **3D sharpness** from the original to 16x, **steady 3D** (no wobbling walls), **straight textures** and **smooth edges**.
+- **Smooth motion:** the game draws 30 pictures a second. This draws the ones in between, for 60. The game itself keeps its speed.
+- **Looks:** television, Trinitron, curved television, arcade monitor, handheld, painted, scanlines, a soft glow, brightness and colour.
+- **Comfort for the eyes:** less flashing, and filters for red-, green- and blue-blind players.
+
+<p align="center">
+  <img src="docs/images/ultrawide-cliff.jpg" alt="A cliff by the sea in 32:9" width="98%">
+</p>
+<p align="center">
+  <img src="docs/images/ultrawide-world.jpg" alt="The world map near Wyndia in 32:9" width="98%">
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/mine.jpg" alt="The start of the game in 16:9"><br><b>The mine, 16:9</b></td>
+    <td width="50%" align="center"><img src="docs/images/plant.jpg" alt="The Plant in 16:9"><br><b>The Plant, 16:9</b></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/ragnarok.jpg" alt="The Ragnarok spell in 16:9"><br><b>Spells fill the whole width</b></td>
+    <td width="50%" align="center"><img src="docs/images/station.jpg" alt="The station in space in 16:9"><br><b>The station, 16:9</b></td>
+  </tr>
+</table>
+
+**Looks:** none, curved television and handheld.
+
+<p align="center">
+  <img src="docs/images/looks.jpg" alt="The same place with no look, as on a curved television and as on a handheld" width="98%">
+</p>
+
+### Play
+
+- **Always run,** or twice as fast. The original makes you hold the button.
+- **Text** fast or instant, **battles** 2x to 4x. The music keeps its speed.
+- **Random battles:** none, a quarter, half, twice or four times as many. **Experience and zenny** from none to 16x.
+- **Shared experience** for members who stay out, **changing the party** anywhere, a **bag that keeps itself in order**.
+- **Study with masters** from the menu once you have met them.
+- **Mouse:** point and click in the game's menus and battles, hold to walk. **Yes and back buttons** can be cross and circle, or circle and cross.
+
+### Saving and time
+
+- **Twelve save states** with pictures, anywhere. The game's own saves on the memory card work as always and are the ones to keep for long.
+- **Rewind** and **fast-forward** (1.5x to 5x).
+- **Speedrun timer** with splits at every boss, and **lifetime numbers** for each save ([docs/STATS.md](docs/STATS.md)).
+- **Your saves are backed up** by the launcher before each session.
+
+### Help
+
+- **Field Guide** in the settings menu. It reads your own game: what to do next, dragon genes, masters, fish, what is left on this map and what can be lost for good.
+- **Small games of the story** (the wood, the needle, the rope pull, the ship's engine, the well, the shisu): play them, be told how, or let them play themselves.
+- **Desert of Death:** the right directions, a compass, or a short way.
+- **Enemy HP** as a bar or a number from the first fight, and **descriptions** that say what a thing does in numbers.
+
+<p align="center">
+  <img src="docs/images/enemy-hp.jpg" alt="A battle where the enemy's HP shows as a number" width="80%">
+</p>
+
+### Fixes for the original
+
+- **A freeze** when you speak to a guard at McNeil's manor is fixed from the start.
+- With a switch each: the desert note that says west for east, Holy Mantle letting battles through, group heals that miss the leader on the world map, and extra
+  turns that never stop.
+
+### New ways to play
+
+- **Definitive Edition's changes** by TheGreatBen and RoSoDude, each on its own: levels, spells, new skills, harder late game, better drops and more.
+- **Whole hacks and fan translations** from your own download: `.xdelta`, `.ppf`, a `.zip` or `.7z` with one inside, or a disc you patched yourself. **Never patch your own disc file for
+  this.** The launcher makes what it needs and your disc stays as it is.
+- **Randomizer:** chests, hiding places, shops, drops, dragon genes, spells, lessons, enemy groups and music, each with its own switch. Nothing the story
+  needs is ever moved, so every seed can be finished ([docs/RANDOMIZER.md](docs/RANDOMIZER.md)).
+- **Archipelago:** play with friends across many games. The client is in the game and the launcher takes you into a room ([docs/ARCHIPELAGO.md](docs/ARCHIPELAGO.md)).
+
+### Sound and reading
+
+- **Music packs** ([docs/MUSIC.md](docs/MUSIC.md)) and **picture packs** ([docs/PICTURES.md](docs/PICTURES.md)) made by players. None is included.
+- **Jukebox** with every song of the game, from your own disc.
+- **Read aloud:** any voice installed in Windows reads conversations, battles and level-ups, with or without **large captions** ([docs/READ_ALOUD.md](docs/READ_ALOUD.md)).
+
+## Controls
+
+| Keyboard | PlayStation | | Shortcut | Key |
+|---|---|---|---|---|
+| Arrow keys | Directions | | **Settings** | **Esc** |
+| X | Cross | | Fast-forward (hold) | Tab |
+| S | Circle | | Rewind, when it is on | F8 |
+| Z | Square | | Save states | F7 |
+| A | Triangle | | Quick save / quick load | F5 / Shift+F5 |
+| Q / W | L1 / R1 | | Window or full screen | Alt+Enter |
+| E / R | L2 / R2 | | | |
+| Enter | Start | | | |
+| Right Shift | Select | | | |
+
+**On a controller:** the **guide button**, **both sticks pressed in** or **Select+R1** opens the settings, where the save states are too. **Select+R3** rewinds when Rewind is on, **Select+L1** is fast-forward.
+Keys and buttons can be changed in the Companion, on the pages **Keyboard** and **Controller**.
+
+## The Companion launcher
+
+**Breath of Fire III Companion** checks your disc, changes every setting, sets keys and buttons, adds hacks, translations and packs, backs up saves and updates the game.
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/launcher-play.png" alt="Companion: Play"><br><b>Play</b></td>
+    <td width="50%" align="center"><img src="docs/images/launcher-picture.png" alt="Companion: Picture"><br><b>Picture</b></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/launcher-randomizer.png" alt="Companion: Randomizer"><br><b>Randomizer</b></td>
+    <td width="50%" align="center"><img src="docs/images/launcher-comfort.png" alt="Companion: Comfort"><br><b>Comfort</b></td>
+  </tr>
+</table>
+
+## FAQ
+
+### Getting it running
+
+**Which disc works?** The USA version, SLUS-00422, version 1.0 ([exact numbers](#disc-identity)). A `.cue` with its `.bin` files, or a `.chd`. The launcher checks it and
+says what is wrong with any other. Please don't ask where to find one.
+
+**I only have an `.iso`, `.pbp`, `.ecm` or `.img`.** These don't work. Make a `.cue` and `.bin`, or a `.chd`, from your own disc.
+
+**It says my disc is wrong, but it is the USA version.** It may be patched or a bad copy. The launcher compares it with the known good one. For a hack, choose the
+plain disc on the **Disc** page and add the hack on **Hacks & languages**.
+
+**Do I need a BIOS?** No. A free replacement (OpenBIOS) is included.
+
+**Is this an emulator?** Not in the usual sense. The game's code was translated to C and compiled into a normal program. A small part still runs in a built-in
+interpreter, and the console's picture and sound chips are recreated in software.
+
+**Windows warns about an unknown publisher.** The programs are not signed. Compare the download with the `.sha256` file on the release page, then choose **More info**, **Run anyway**.
+
+**The Companion does not start.** Install the .NET 8 **Desktop** Runtime, x64 ([link](https://dotnet.microsoft.com/download/dotnet/8.0)). And unzip the whole download first; it cannot run inside the zip.
+
+**The game does not start, or the window stays black.** Update your graphics driver; the game needs OpenGL 3.3. Then make a [problem report](#the-project).
+
+**It runs slowly.** Lower **3D sharpness** first, then turn off **Smooth motion** and the looks.
+
+**Is there a version for Android, Mac or Steam Deck?** Android is coming. The Linux version is for the Steam Deck too, but nobody has tried it on one yet. There is none for Mac.
+
+**How do I update?** Companion, **Updates**. Or unzip the new version over the old one. Saves and settings stay.
+
+**How do I remove it?** Delete the folder. The launcher keeps its own choices and your save backups in `%LOCALAPPDATA%\CompanionGames\breath-of-fire-3`.
+
+### Saves
+
+**Where are my saves?** In the `saves` folder beside the game: `card1.mcd` and `card2.mcd` are the two memory cards. With the Linux AppImage they are in `~/.local/share/breath-of-fire-3-recomp`, and from RecompLauncher in its own data folder.
+
+**Can I use my save from an emulator or a real memory card?** Yes. Companion, **Tools**, **Memory card 1: use a card file**. It takes `.mcr`, `.mcd`, `.mc`, `.srm`, `.gme` and `.vmp`. **Save
+a copy** does the opposite. Save states from emulators don't work.
+
+**My save state says "From another version, does not load."** A save state is the exact memory of one version of the program. The saves you make at a diary always work, so make one before you update.
+
+**I switched on the randomizer, a hack or a room, and my saves are gone.** They are safe. Each of these has saves of its own. Switch it off and yours are back.
+
+### Playing
+
+**Everything looks like the original. Where are the features?** They are off until you turn them on. Press **Esc**.
+
+**How do I open the settings on a controller?** The guide button (Xbox or PS button), both sticks pressed in, or Select+R1.
+
+**Are there cheats?** Random battles, experience, zenny and battle speed are settings on the page **Comfort**.
+
+**A setting is greyed out.** It does not go with something you switched on. The row says with what.
+
+**Can the randomizer lock me out of the ending?** No. Nothing the story needs is moved. It is checked over thousands of seeds.
+
+**Is this the Definitive Edition hack?** Both ways work. Its changes are switches for the original game, and the whole hack runs too once you have downloaded it. It has no new script.
+
+**Is there a better translation of the script?** Not in here. The original English is the default. You can add a fan translation you have.
+
+**Can I play in French or German?** Not from a European disc yet. A fan translation made for the USA disc can be added.
+
+**Do achievements work?** They are built in, in Casual mode, and were tested with a stand-in for the site only. Hardcore is not possible with save states and rewind. If one unlocks for you, please tell us.
+
+### Picture and sound
+
+**Why do menus and movies stay 4:3?** They were drawn for that shape, and nothing here is stretched.
+
+**In 32:9 a map ends in one colour at the side.** That is where the original map ends. There is nothing behind it on the disc.
+
+**The characters still have big pixels.** They are pictures, not 3D, so they stay as they were drawn. **Texture filter** softens them, and a [picture pack](docs/PICTURES.md) can replace them.
+
+**Smooth motion goes only to 60?** Yes, for now, also on faster screens.
+
+**Does the game run too fast on my 144 Hz screen?** No. It keeps the console's speed on any screen.
+
+**How do I add music?** Companion, **Packs**, **Add a pack**. How to make one is in [docs/MUSIC.md](docs/MUSIC.md).
+
+### The project
+
+**Is it finished?** No. This is the first public version. Everything on this page is in it, but no person has played it from start to finish.
+
+**I found a bug.** Thank you! Companion, **Tools**, **Problem report** writes a text file with the game's log and your settings and opens it. Then [open an issue](https://github.com/rages4calm/BreathOfFire3PSXRecomp/issues/new/choose), say
+where you were and paste it. Folder names, room and slot names are taken out, and nothing is ever sent by itself. **Please never attach disc files.**
+
+**I have an idea.** [Open an issue](https://github.com/rages4calm/BreathOfFire3PSXRecomp/issues/new/choose) or say it on Discord.
+
+**Is it free?** Yes, always. The toolkit's licence allows no paid downloads. If someone asks you for money for it, it is not from us.
+
+**Is it legal?** No file of the game is included. You bring your own disc.
+
+**Was AI used?** Yes. The code, tools and documents were written with Claude. The game's pictures, music and text are Capcom's originals, read from your own disc.
+
+**Are there more of these?** Yes: [Breath of Fire](https://github.com/rages4calm/BreathOfFireSNESRecomp) and [Breath of Fire II](https://github.com/rages4calm/BreathOfFire2SNESRecomp).
+
+## Disc identity
+
+| | |
+|---|---|
+| Disc | Breath of Fire III (USA), SLUS-00422, version 1.0 |
+| Publisher | Capcom |
+| Data track (Track 1) | 442938048 bytes |
+| CRC32 | `4d5b0d4b` |
+| SHA-1 | `5745d9dde965ed0ec673ba071deb762355fa3e1a` |
+| SHA-256 | `94835d58c8b19c39b551039010ee9669861f1421958002b2f6927bb2d50f2f55` |
+
+## All documents
+
+[Every setting](docs/SETTINGS.md) · [Linux](docs/LINUX.md) · [Android](docs/ANDROID.md) · [Randomizer](docs/RANDOMIZER.md) · [Archipelago](docs/ARCHIPELAGO.md) ·
+[RetroAchievements](docs/RETROACHIEVEMENTS.md) · [Stats and timer](docs/STATS.md) · [Read aloud](docs/READ_ALOUD.md) · [Music packs](docs/MUSIC.md) · [Picture packs](docs/PICTURES.md) ·
+[Changes in each version](CHANGELOG.md)
 
 ## Building (developers, Windows)
 
@@ -70,7 +385,9 @@ Your disc is only read, never copied or changed. No BIOS file is needed: the bui
 - [dr_libs](https://github.com/mackron/dr_libs) by David Reid and [stb_vorbis](https://github.com/nothings/stb) by Sean Barrett: reading the sound files of music packs
 - [font8x8](https://github.com/d7samurai/font8x8): the public-domain letters of the in-game settings menu
 
-Breath of Fire belongs to Capcom. This is an unofficial fan project.
+- [Archipelago](https://archipelago.gg) and its contributors: the multiworld randomizer
+
+Naming them does not mean they endorse this project. Breath of Fire III is © Capcom. This project is not affiliated with or endorsed by Capcom.
 
 ## Community and contact
 

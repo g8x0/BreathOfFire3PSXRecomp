@@ -1,0 +1,50 @@
+name: Something went wrong
+description: A crash, a wrong picture, a story step that does not go on, or a setting that does nothing
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing! **Please never attach disc files, a BIOS or a patched disc.**
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What did you do, what did you expect, and what happened? A screenshot helps a lot.
+    validations: { required: true }
+  - type: input
+    id: where
+    attributes:
+      label: Where were you in the game?
+      placeholder: "Wyndia Castle, Ryu as a child, just after the talk with the king"
+    validations: { required: true }
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again when you try?
+      options: [Every time, Sometimes, Only once, I have not tried]
+    validations: { required: true }
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows 11, Windows 10, Linux, Steam Deck, Android]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: At the bottom left of the Companion.
+      placeholder: "0.1.0"
+    validations: { required: true }
+  - type: textarea
+    id: report
+    attributes:
+      label: Problem report
+      description: "Companion, page Tools, **Problem report**. Copy all of the text it opens and paste it here. It has the game's log and your settings; folder and room names are taken out. If the game crashed, make it before you play again."
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A hack or translation you play with, a controller, a second screen...

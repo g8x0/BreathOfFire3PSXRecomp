@@ -1,0 +1,166 @@
+# Every setting
+
+All of them are in the Companion and in the menu of the game (**Esc**). The choice in **bold** is the one it starts with, and it is
+nearly always the original. This page is written by `tools/make_settings_doc.py`.
+
+## Display
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Full screen | **Window** · Full screen · Exclusive | A window, the whole screen, or exclusive full screen. Alt+Enter switches it in the game too. |
+| Window size | **Fit the screen** · 640 · 960 · 1280 · 1600 · 1920 · 2560 · 3840 | How wide the window is when it opens. |
+| VSync | **On** · Off · Adaptive · Variable refresh | Waits for the monitor, which stops the picture from tearing. Variable refresh is for G-Sync and FreeSync monitors. |
+| Screen look | **Clean** · Television · Television, yellow cable · Trinitron | Makes the picture look like it is on an old television. |
+| Scanlines | **Off** · On | Dark lines between the rows of the picture, as on an old television. |
+| Scanline strength | 25% · **50%** · 75% · 100% | How dark the lines are. |
+| More looks | **None** · Curved television · Arcade monitor · Handheld · Painted | Other old screens. A curved television in the dark, an arcade monitor, a handheld's screen, or a picture as if painted. |
+| Brightness | 70% · 80% · 90% · **100%** · 110% · 120% · 130% · 150% | Lifts or lowers the dark parts of the picture. |
+| Colour | 0% · 50% · 75% · **100%** · 115% · 130% · 150% | How strong all colours are. 0% is black and white. |
+| Whole-step size | **Off** · On | Makes the picture 2, 3, 4... times as big and never in between, so all pixels are the same size. Leaves a black border. |
+| Smooth scaling | **Off** · On | Softens the finished picture when it is stretched to the window. Off keeps hard pixel edges. |
+
+## Picture
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Picture shape | **Original (4:3)** · Wide (16:9) · Ultrawide (21:9) · Super ultrawide (32:9) · Match the window | Wider shows more of the maps and battles at both sides. Menus and movies stay as they are. |
+| Smooth motion | **Original (30)** · Smooth (60) | The game draws 30 pictures a second. This draws the ones in between, so walking and fights look smoother. The game itself runs as always. |
+| 3D sharpness | **Original** · 2x · 3x · 4x · 5x · 6x · 8x · 12x · 16x · Match the screen | Draws the 3D world with more detail. 1x is the PlayStation. Higher needs a faster graphics card. |
+| Smooth edges | **Off** · On · High quality | Softens stair-steps on the edges of 3D shapes. |
+| Steady 3D | **Off** · On | Stops the 3D world from wobbling when the camera moves. The PlayStation rounded every corner to a whole pixel. |
+| Straight textures | **Off** · On | Stops floors and walls from bending near the camera. |
+| Close gaps | **Off** · On | Hides the tiny dark dots between walls and floors that show when the 3D world is drawn sharper than the PlayStation did. |
+| Glow | **Off** · A little · Some · A lot | Light from bright parts of the world spreads a little. Menus and letters stay sharp. |
+| Texture filter | **Original pixels** · Smooth · Smooth, ground only · Redrawn edges (xBR) | Smooths the pictures on the 3D world and the sprites. |
+| Dithering | **Original** · Fine · Off | The fine dot pattern the PlayStation used to hide colour steps. |
+| Movie filter | **Original pixels** · Smooth · Sharp · Bicubic | Smooths the movies, which are smaller than the screen. |
+
+## Sound
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Volume | Off · 10% · 20% · 30% · 40% · 50% · 60% · 70% · 80% · 90% · **100%** | How loud the whole game is. |
+| Cleaner sound | **Off** · On | Mixes the music and sounds with more precision than the PlayStation did. |
+
+## Reading
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Read text aloud | **Off** · On | A voice of your computer reads conversations, questions, shop talk, battle messages and level-ups. The next page cuts it off, and the game never waits for it. The spoken lines of the original stay as they are. |
+| Voice | what is there on your computer | Every voice installed in Windows. More can be added in the Windows settings under Time & language, Speech. On Linux the desktop chooses the voice. |
+| Voice speed | Slow · **Normal** · Fast · Fastest | How fast the voice reads. |
+| Voice volume | 10% · 20% · 30% · 40% · 50% · 60% · 70% · 80% · 90% · **100%** | How loud the voice is, beside the game's own volume. |
+| Captions | **Off** · On | Shows the same text once more in large plain letters at the top of the picture. Works with or without the voice. |
+
+## Comfort
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Reduce flashing | **Off** · On | Darkens the picture when a large part of it flashes. Lowers the risk for people sensitive to light, but cannot promise the game is safe. |
+| Colour filter | **None** · Red-blind (protanopia) · Green-blind (deuteranopia) · Blue-blind (tritanopia) · See as red-blind · See as green-blind · See as blue-blind | Moves colours that are hard to tell apart. The last three show others what it is like. |
+| Filter strength | 25% · 50% · 75% · **100%** | How far the colours are moved. |
+| Text speed | **Original** · Fast · Instant | How fast people talk. Pauses in a scene stay as they were written. |
+| Battle speed | **Original** · 2x · 3x · 4x | How fast attacks and magic play out. Choosing commands and the music keep their speed. |
+| Enemy HP | **Original** · Always a bar · Number | The game shows a ? until you have beaten that kind of enemy once. |
+| New equipment shows | **The new value** · The change | In shops and when changing equipment: what attack, defence and agility would become, or how much they go up or down. |
+| Descriptions | **Original** · Clear | What the menus say about items, equipment and abilities. Clear says what they do in numbers, in our own words. English only. |
+| Running | **Hold the button** · Always · Always, twice as fast | Always runs without holding the button; holding it walks instead. The game's own Auto run setting does the same. |
+| Change the party | **World map** · Anywhere | Where the menu lets you swap party members. The game itself only allows it on the world map. |
+| Bag in order | **Off** · On | Sorts the bag whenever the menu, a shop or a battle opens: weapons and armour strongest first, the rest by kind. |
+| Masters | **Visit them** · From the menu | From the menu adds a page to the settings menu in the game, where anyone can study with a master you have met and learn what they teach. |
+| New lessons | **Say nothing** · Tell me | Says so when someone has studied long enough for the next lesson from their master. |
+| Things left to find | **Say nothing** · Where it closes for good · On every map | Counts the chests and hiding places you have not emptied, and warns before the one Flower Jewel is sold. |
+| Random battles | None · A quarter · Half · **Original** · Twice · 4 times | How often enemies attack while you walk. Bosses and battles of the story always happen. |
+| Experience | None · **Original** · 2x · 4x · 8x · 16x | How much experience a battle gives. |
+| Shared experience | **Off** · Half for the others · All of it for everyone | Party members who sat out a battle, or fell in it, learn from it too. The ones who fought get no less. |
+| Zenny | None · **Original** · 2x · 4x · 8x · 16x | How much money a battle gives. |
+
+## Fixes
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Desert of Death: the note | **As printed** · Put right | The note in the tent says west where it should say east, so whoever follows it gets lost. |
+| Desert of Death: compass | **Off** · Facing · Facing and oasis | Shows which way you are facing while you cross the desert, and if you like which way the oasis is. |
+| Desert of Death: the walk | **Whole** · Short | The whole crossing takes three nights. The short one starts near its end, with a full canteen. |
+| Holy Mantle | **As on the disc** · Put right | The Holy Mantle keeps monsters away, but in quiet places its count runs over and a battle comes at once. |
+| Healing the whole group | **As on the disc** · Put right | On the world map a group heal misses whoever leads, unless that is Ryu, and heals Ryu instead. |
+| Extra turns | **As on the disc** · Put right | Once the third member has earned an extra turn, they also act in every later one for the rest of the battle. |
+| Small games of the story | **Play them** · Tell me how · Play themselves | For the wood, the needle, the rope pull, the ship's engine, the well and the shisu: says how it is done, or plays it for you. |
+
+## Definitive
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Everything on this page | **Off** · On | Switches on all of Definitive Edition at once. It is off for each part that you want to choose yourself. |
+| Levels | **Off** · On | Less experience is needed for the later levels, and every level gives an even gain. Learned skills move with it. By RoSoDude. |
+| Spells | **Off** · On | Weak attack spells hit harder and some cost more. Enemies that cast them get the magic points for it. |
+| Dragon breath | **Off** · On | The breath attacks of the two weakest kinds of dragon hit as hard as the next kind up. |
+| Swords that hit twice | **Off** · On | Royal Sword, Flare Sword and Scramasax strike twice at every attack, with less power per strike. |
+| Learning by Examine | **Off** · On | Examine teaches an enemy's skill more often. The odds go by the skill alone, the same for everyone. |
+| New skills | **Off** · On | Ryu learns Smoke, which keeps monsters away for 128 steps, and Garr learns Giant Growth. Once Rei is back, Nina learns Warp, which takes you from the world map to any town you have been to since. |
+| Quiet places | **Off** · On | No random battles around Bunyan's house and at the foot of Momo's Tower. |
+| Berserker and Archmage | **Off** · On | The two rare enemies of the container yard turn up far more often. |
+| Harder late game | **Off** · On | Enemies after the volcano have more health and strength, stand in other groups and pay better. |
+| Better drops | **Off** · On | The rarest things from late enemies drop more often. |
+| Weakening bosses | **Off** · On | Skills that lower an enemy's power, defense, agility or intelligence work on bosses about half the time or more. |
+| Easier masters | **Off** · On | D'Lonzo asks for ten kinds of weapon in place of fifteen, and Meryleep no longer for her gift. |
+| Faster fairy village | **Off** · On | Work in the fairy village takes a tenth of the time. |
+| Shisu in Parch | **Off** · On | The shop in Parch sells two things that the shisu needs. |
+
+## Randomizer
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Randomizer | **Off** · On | A new game with everything below shuffled. Your normal saves are not used and not changed. Achievements are off. |
+| Seed | text | The same seed with the same choices is the same game for everybody. Any text. Empty: the game makes one up. |
+| Chests | Off · **On** | What lies in the 104 chests. |
+| Hiding places | Off · **On** | What lies in the 163 cupboards, barrels, pots and other places to search. Together with the chests, things move between both. |
+| Shops | **Off** · On | What the shops sell. A weapon shop still sells weapons, and each thing keeps its price. The fairies' shop stays. |
+| What enemies leave behind | **Off** · On | Every kind of enemy leaves other things. |
+| Dragon genes | **Off** · On | The 13 genes that lie somewhere change places. The five that come with the story stay. |
+| Spells learned by level | **Off** · On | The characters learn each other's spells: healing in place of healing, attacks in place of attacks. What they can do from the start stays. |
+| What masters teach | **Off** · On | The 43 lessons of the masters change places. What a master asks for, and what a level-up brings with them, stays. |
+| Who fights together | **Off** · On | The enemies of a map stand together in other groups. No enemy leaves its map, so the strength of a place stays fair. Bosses stay. |
+| Music of places | **Off** · On | Towns, dungeons and the world map play each other's songs. Battles and scenes keep their own. |
+| Spoiler file | **Off** · On | Writes what lies where into spoiler.txt in the save folder of the seed. |
+
+## Archipelago
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Archipelago | **Off** · On | The room decides what lies in chests, in hiding places and where genes were, and keeps saves of its own. The randomizer and achievements are off meanwhile. |
+| Server | text | Address and port as your room's page shows them, for example archipelago.gg:12345. |
+| Slot name | text | Your player name in the room, exactly as in your YAML file. |
+| DeathLink | **Off** · On | When your party falls in battle, everybody with DeathLink falls, and the other way round. The room's own choice counts when you connect. |
+
+## Packs
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Picture pack | what is there on your computer | New pictures for people, places and menus. Each folder in "pictures", beside the game, is one pack. A change shows from the next place you enter. |
+| Collect pictures | **Off** · On | For making a pack: every picture you come across is saved in "dumps" in the pack's folder, or in "pictures/My pack". |
+| Music pack | what is there on your computer | Other recordings in place of the game's music. Each folder in "music", beside the game, is one pack. Songs a pack does not have are played by the game. |
+
+## Game
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Field Guide | Off · **In the settings menu** · Also say what is next after loading | A page in the settings menu that reads your game: what to do next, dragon genes, masters, fish, and what can be lost for good. |
+| Lifetime numbers | **Off** · On | Counts battles, enemies, steps, fish and more, for each save and for all you ever play. A page in the settings menu shows them. |
+| Speedrun timer | **Off** · Real time · Game time · Both | Times a run and splits at each boss. Real time is the clock on the wall, game time counts the console's own frames. |
+| Timer starts with | **A new game** · Any save | Loading a save during a run goes on with it. A save state makes a run practice: it still times but sets no record. |
+| Splits | **All bosses** · My own list | Every boss of the story in any order, or your own list from "speedrun", beside the game. An example is written there when the timer is first turned on. |
+| Timer on the picture | **Top right** · Top left · Bottom right · Bottom left · Hidden | Where the clock stands. The settings menu shows the run either way. |
+| Mouse | **Off** · On | Point at a line in any of the game's menus and click. A right click goes back. On a map, hold the left button to walk and right click for the menu. |
+| Yes and back buttons | **Cross, triangle** · Cross, circle or triangle · Circle, cross | Which buttons choose and go back in menus, shops and battles. Walking and talking stay as they are. |
+| Skip the start-up screen | Off · **On** | Goes straight to the game instead of the console's start-up screen. |
+| Fast-forward speed | 1.5x · 2x · 3x · **4x** · 5x | How fast the game runs while you fast-forward (Tab, or Select and L1). |
+| Fast-forward button | **Hold** · Press once | Hold it down, or press once to start and once more to stop. |
+| Rewind | **Off** · On | Keeps the last seconds of play so you can step back. Uses more memory. |
+| Rewind length | Short · **Normal** · Long · Longest | How many steps back are kept. |
+
+## RetroAchievements
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Use RetroAchievements | Off · **On** | Unlocks achievements while you play, once you are signed in. Without a sign-in the game never contacts the site. Casual only: save states and rewind rule out Hardcore. |

@@ -25,6 +25,7 @@ from PIL import Image
 
 from clean_kit_paths import clean
 import make_recomplauncher
+import make_settings_doc
 import pack_linux
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -157,8 +158,10 @@ def main():
     for f in stage.glob("*.pdb"):
         f.unlink()
     clean_paths(stage)
+    if (ROOT / "docs/SETTINGS.md").read_text(encoding="utf-8") != make_settings_doc.text():
+        sys.exit("docs/SETTINGS.md is old: run python tools/make_settings_doc.py")
     shutil.copytree(ROOT / "docs", stage / "docs")
-    for f in ("README.md", "LICENSE"):
+    for f in ("README.md", "CHANGELOG.md", "LICENSE"):
         shutil.copy2(ROOT / f, stage / f)
     make_recomplauncher.main(stage / "recomplauncher.json")
     subprocess.run([sys.executable, "-B", str(ROOT / "tools/apworld/build_apworld.py"), "--out", str(stage / "archipelago/bof3.apworld")], check=True)
