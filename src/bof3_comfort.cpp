@@ -5,6 +5,7 @@
 #include "bof3_voice.h"
 #include "bof3_music.h"
 #include "bof3_options.h"
+#include "bof3_playtest.h"
 #include "bof3_rando.h"
 #include "bof3_ap.h"
 #include "func_override.h"
@@ -153,6 +154,7 @@ int vsync(CPUState *cpu) {
     bof3_ap_step();
     bof3_notices_step();
     bof3_lifetime_step();
+    bof3_playtest_step();
     bof3_voice_step();
     bof3_achievements_step();
     static uint8_t was = 0;

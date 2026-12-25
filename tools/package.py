@@ -116,7 +116,7 @@ def check(folder):
         if f.is_dir():
             continue
         rel = f.relative_to(folder).as_posix()
-        if (f.suffix.lower() in DISC and rel != "bios/openbios.bin") or f.name in PLAYERS or "saves/" in rel:
+        if (f.suffix.lower() in DISC and rel != "bios/openbios.bin") or f.name in PLAYERS or "saves/" in rel or rel.startswith("diagnostics/"):
             bad.append(f"{rel}: does not belong in a release")
         data = f.read_bytes()
         if any(p.search(data) for p in home) or any(w in data.lower() for w in wide):

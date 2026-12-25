@@ -66,7 +66,7 @@ else()
     set_property(SOURCE src/bof3_ap_net.c src/bof3_ws.c APPEND PROPERTY COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/src/bof3_port.h")
 endif()
 set_property(SOURCE src/bof3_ap_net.c src/bof3_ws.c APPEND PROPERTY COMPILE_DEFINITIONS BOF3_ARCHIPELAGO)
-set_property(SOURCE src/bof3_achievements.cpp src/bof3_options.cpp APPEND PROPERTY COMPILE_DEFINITIONS "BOF3_VERSION=\"${_version}\"")
+set_property(SOURCE src/bof3_achievements.cpp src/bof3_options.cpp src/bof3_playtest.cpp APPEND PROPERTY COMPILE_DEFINITIONS "BOF3_VERSION=\"${_version}\"")
 if(WIN32)                                         # what Windows shows under Properties, Details
     string(REPLACE "." "," _numbers "${_version}.0")
     configure_file(cmake/version.rc.in "${CMAKE_CURRENT_BINARY_DIR}/version.rc" @ONLY)

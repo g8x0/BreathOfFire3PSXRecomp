@@ -19,6 +19,7 @@
 #include "bof3_masters.h"
 #include "bof3_music.h"
 #include "bof3_options.h"
+#include "bof3_playtest.h"
 #include "bof3_ap.h"
 #include "bof3_rando.h"
 #include "bof3_touch.h"
@@ -657,6 +658,13 @@ int on_event(void *, const void *raw) {
     const SDL_Event *e = static_cast<const SDL_Event *>(raw);
     std::lock_guard<std::mutex> lock(m.mutex);
     if (!m.host) return 0;
+    if (e->type == SDL_KEYDOWN && !m.typing && !(KEY_MOD(e) & (KMOD_CTRL | KMOD_ALT)) && bof3_playtest_on()) {
+        const int k = KEY_OF(e);
+        if (k == SDLK_b || k == SDLK_n || k == SDLK_COMMA) {
+            const std::string over = m.open ? "menu page " + std::to_string(m.page) + ", row " + std::to_string(m.row) : "";
+            return KEY_REPEAT(e) || bof3_playtest_key(k == SDLK_COMMA ? ',' : k == SDLK_b ? 'b' : 'n', m.open ? over.c_str() : nullptr);
+        }
+    }
     static bool l3 = false, r3 = false;
     if (e->type == PAD_DOWN || e->type == PAD_UP) {
         if (PAD_BUTTON(e) == B_L3) l3 = e->type == PAD_DOWN;
@@ -936,13 +944,25 @@ void draw_caption(int fb_w, int fb_h) {
     if (h) blit(m.caption, px, w, h, scale, (fb_w - w * scale) / 2, bof3_caption_low() ? 6 * scale : fb_h - 6 * scale - h * scale, fresh);
 }
 
-void on_draw(void *, int fb_w, int fb_h) {
-#if !defined(PSX_NO_DEBUG_TOOLS)
-    test_keys();
-#endif
-    if (fb_w <= 0 || fb_h <= 0) return;
-    std::lock_guard<std::mutex> lock(m.mutex);
-    keep_gl();
+/* "MARK 3", for whoever marks bugs (bof3_playtest.cpp). */
+void draw_banner(int fb_w, int fb_h) {
+    static GLuint tex = 0;
+    const std::string text = bof3_playtest_banner();
+    if (text.empty()) return;
+    std::vector<uint32_t> px;
+    const int scale = std::max(2, fb_h / 220);
+    int w = width(text) + 16, h = 21;
+    const int bw = w, bh = h;
+    std::swap(px, m.px); std::swap(w, m.w); std::swap(h, m.h);
+    m.px.assign((size_t)m.w * m.h, rgba(0, 0, 0, 232));
+    write(8, 7, text, kGold);
+    std::swap(px, m.px); std::swap(w, m.w); std::swap(h, m.h);
+    glGenTextures(1, &tex);
+    blit(tex, px, bw, bh, scale, (fb_w - bw * scale) / 2, fb_h - (bh + 6) * scale, true);
+    glDeleteTextures(1, &tex);
+}
+
+void draw_ours(int fb_w, int fb_h) {
     if (!m.open) { draw_clock(fb_w, fb_h); draw_caption(fb_w, fb_h); return; }
     bof3_achievements_idle();
     if (static Uint64 next = 0; m.page == achievements_page() && !m.list && SDL_GetTicks() >= next) { next = SDL_GetTicks() + 500; build(); }   /* the answer of the site */
@@ -952,6 +972,19 @@ void on_draw(void *, int fb_w, int fb_h) {
     if (redraw) { paint(fb_w, fb_h); last_w = fb_w; last_h = fb_h; m.dirty = false; }
 
     blit(m.texture, m.px, m.w, m.h, m.scale, 0, fb_h - m.h * m.scale, redraw);
+}
+
+void on_draw(void *, int fb_w, int fb_h) {
+#if !defined(PSX_NO_DEBUG_TOOLS)
+    test_keys();
+#endif
+    if (fb_w <= 0 || fb_h <= 0) return;
+    std::lock_guard<std::mutex> lock(m.mutex);
+    keep_gl();
+    bof3_playtest_before_menu(fb_w, fb_h);
+    draw_ours(fb_w, fb_h);
+    bof3_playtest_after_menu(fb_w, fb_h);
+    draw_banner(fb_w, fb_h);
 }
 
 int on_attach(void *, void *window, void *, const PsxMenuHost *host) {
@@ -970,6 +1003,7 @@ void on_detach(void *) {
     if (m.clock) glDeleteTextures(1, &m.clock);
     if (m.caption) glDeleteTextures(1, &m.caption);
     m.program = m.vao = m.texture = m.clock = m.caption = 0;
+    bof3_playtest_detach();
     bof3_lifetime_close();
     bof3_voice_close();
     bof3_achievements_close();
