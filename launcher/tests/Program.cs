@@ -520,6 +520,15 @@ try
         var opened = "";
         GameAdapter.OpenFolder = path => opened = path;
         Check((await adapter.Tools.Single(tool => tool.Id == "packs.open").RunForResultAsync(new LauncherToolContext(profile, controller.Snapshot.Values, null, null, default)))!.Succeeded && opened == folder, "the folder is opened");
+
+        // ---- the problem report
+        Directory.CreateDirectory(Path.Combine(folder, "logs"));
+        File.WriteAllText(Path.Combine(folder, "logs", "game.log"), $"loading {folder.Replace('\\', '/')}/game.toml\n" + new string('x', 20000) + "\nthe end");
+        File.WriteAllText(Path.Combine(folder, "bof3.ini"), "[archipelago]\nserver = my.room:1\nslot = MyName\n[comfort]\ntext_speed = fast\n");
+        Check((await adapter.Tools.Single(tool => tool.Id == "report").RunForResultAsync(new LauncherToolContext(profile, controller.Snapshot.Values, null, null, default)))!.Succeeded, "the problem report is written");
+        var report = File.ReadAllText(opened);
+        Check(report.Contains("the end") && report.Contains("text_speed = fast") && report.Contains("[game]/game.toml") && report.Length < 14000, "it holds the log, shortened, and the settings");
+        Check(!report.Contains(folder.Replace('\\', '/')) && !report.Contains("my.room") && !report.Contains("MyName"), "it holds no folder name and no room");
     }
 
     // ---- memory cards
@@ -529,7 +538,7 @@ try
         var context = new LauncherToolContext(profile, adapter.ReadSettings(profile).Values, null, null, default);
         LauncherTool Tool(string id) => adapter.Tools.Single(tool => tool.Id == id);
         var card = Path.Combine(folder, "saves", "card1.mcd");
-        Check(adapter.Tools.Count == 9 && Tool("card.1.import").Description.StartsWith("There is no card yet") && !(await Tool("card.1.export").RunForResultAsync(context))!.Succeeded, "no card yet");
+        Check(adapter.Tools.Count == 10 && Tool("card.1.import").Description.StartsWith("There is no card yet") && !(await Tool("card.1.export").RunForResultAsync(context))!.Succeeded, "no card yet");
         Directory.CreateDirectory(Path.GetDirectoryName(card)!);
         var old = PlayStationMemoryCard.Blank().ToBytes();
         old[5 * 8192] = 7;   // something to recognise it by

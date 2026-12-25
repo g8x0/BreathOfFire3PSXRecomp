@@ -18,7 +18,7 @@ public sealed partial class GameAdapter
         yield return new(PlayId, HackPage, "Play", OptionKind.Choice, OptionValue.From(Unchanged), "Each one has its own saves. Your disc is never changed.", Choices: choices);
         yield return OptionDefinition.FilePath(AddId, HackPage, "Add a hack or translation", "",
             PathPicker.File("Patches and patched discs", "xdelta", "ppf", "zip", "7z", "xdelta3", "vcdiff", "cue", "bin"),
-            "The file you downloaded: .xdelta, .ppf, or a .zip or .7z with one inside. Anything that comes with its own patch program: use it on a copy of your disc and choose that copy here.");
+            "Your download: .xdelta, .ppf, .zip or .7z. If it comes with a patch program of its own, choose the disc you patched with it.");
     }
 
     private Hacks.Entry? Playing(IReadOnlyDictionary<string, JsonElement> values) => Text(values, PlayId) is { } id && id != Unchanged ? hacks.Find(id) : null;

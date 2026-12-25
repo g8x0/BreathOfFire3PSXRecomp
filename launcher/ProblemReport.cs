@@ -1,11 +1,13 @@
 using System.Text;
 using Companion.Launcher.Core;
 
-/// <summary>What went wrong last, for a player to send along (Android's Tools page). Nothing is sent by the app itself.</summary>
+/// <summary>What went wrong last, for a player to send along (the Tools page). Nothing is sent by the launcher itself.</summary>
 public static class ProblemReport
 {
     private const string FileName = "companion-error.txt";
-    private const int LogTail = 6000;
+    private const int LogHead = 4000, LogTail = 6000;
+    /// <summary>Rows that say where or as whom someone plays.</summary>
+    private static readonly string[] PrivateRows = { "server", "slot", "password", "token", "user" };
 
     /// <summary>Keeps the last unexpected error of the launcher in the game's logs folder. Never throws.</summary>
     public static void Write(string gameFolder, Exception? error)
@@ -19,22 +21,44 @@ public static class ProblemReport
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>The report as a file in the logs folder, for a computer.</summary>
+    public static string Save(string gameFolder, string version, string? device)
+    {
+        var file = Path.Combine(gameFolder, "logs", "problem-report.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, Text(gameFolder, version, device));
+        return file;
+    }
+
+    /// <summary>Without the names of the player's folders, which often hold their own name.</summary>
+    private static string Anonymous(string text, string gameFolder)
+    {
+        foreach (var (folder, name) in new[] { (gameFolder, "[game]"), (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "[home]") })
+            if (folder.TrimEnd('/', '\\') is { Length: > 3 } path)
+                foreach (var form in new[] { path, path.Replace('\\', '/') }) text = text.Replace(form, name, StringComparison.OrdinalIgnoreCase);
+        return text;
+    }
+
     public static string Text(string gameFolder, string version, string? device)
     {
         var text = new StringBuilder($"Breath of Fire III Recomp {version}\n{device}\n");
         Add("Launcher error", Path.Combine(gameFolder, "logs", FileName));
         var newest = new[] { gameFolder, Path.Combine(gameFolder, "logs") }.Where(Directory.Exists)
             .SelectMany(folder => new DirectoryInfo(folder).EnumerateFiles("*.log")).OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault();
-        if (newest is not null) Add("Game log, its end", newest.FullName);
-        return text.ToString();
+        if (newest is not null) Add("Game log", newest.FullName);
+        if (newest is { Name: "game.log" }) Add("Game log of the run before", Path.Combine(newest.DirectoryName!, "game-previous.log"));
+        foreach (var name in new[] { "bof3.ini", "settings.toml" }) Add("Settings, " + name, Path.Combine(gameFolder, name));
+        return Anonymous(text.ToString(), gameFolder);
 
         void Add(string title, string file)
         {
             if (!File.Exists(file)) return;
             try
             {
-                var all = File.ReadAllText(file);
-                text.Append($"\n--- {title} ---\n{(all.Length > LogTail ? all[^LogTail..] : all)}\n");
+                // The game may be running and still writing it.
+                using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                var all = string.Join('\n', reader.ReadToEnd().Split('\n').Where(line => !(line.IndexOf('=') is > 0 and var at && PrivateRows.Contains(line[..at].Trim()))));
+                text.Append($"\n--- {title} ---\n{(all.Length > LogHead + LogTail ? all[..LogHead] + "\n[...]\n" + all[^LogTail..] : all)}\n");
             }
             catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
         }
@@ -43,11 +67,25 @@ public static class ProblemReport
 
 public sealed partial class GameAdapter
 {
-    private IEnumerable<LauncherTool> ReportTools => HostPlatform.ShareReport is not { } share ? Array.Empty<LauncherTool>() : new[]
-    {
-        new LauncherTool("report", "Problem report", "After a crash: opens your phone's share menu with the last error, the end of the game's log, the version and the device model. You choose where it goes; nothing is sent by itself.",
-            context => Task.FromResult(share(ProblemReport.Text(CurrentFolder(context.Profile), DisplayVersion, HostPlatform.DescribeDevice?.Invoke()))
-                ? LauncherToolResult.Success("Send it to yourself, or paste it in a report on the project's GitHub page.") : LauncherToolResult.Failure("Nothing on this device can share text.")),
-            RequiresCleanDraft: false),
-    };
+    private IEnumerable<LauncherTool> ReportTools => HostPlatform.ShareReport is { } share
+        ? new[]
+        {
+            new LauncherTool("report", "Problem report", "After a crash: opens your phone's share menu with the last error, the game's log, your settings, the version and the device model. You choose where it goes; nothing is sent by itself.",
+                context => Task.FromResult(share(ProblemReport.Text(CurrentFolder(context.Profile), DisplayVersion, HostPlatform.DescribeDevice?.Invoke()))
+                    ? LauncherToolResult.Success("Send it to yourself, or paste it in a report on the project's GitHub page.") : LauncherToolResult.Failure("Nothing on this device can share text.")),
+                RequiresCleanDraft: false),
+        }
+        : HostPlatform.Mobile ? Array.Empty<LauncherTool>() : new[]
+        {
+            new LauncherTool("report", "Problem report", "Something went wrong? Writes the game's log, your settings and the version to a text file and opens it, to copy into a report on the project's GitHub page. Nothing is sent by itself.",
+                context =>
+                {
+                    var folder = CurrentFolder(context.Profile);
+                    if (!HoldsGame(folder)) return Task.FromResult(LauncherToolResult.Failure("Set the Game folder on the Disc page first."));
+                    try { OpenFolder(ProblemReport.Save(folder, DisplayVersion, System.Runtime.InteropServices.RuntimeInformation.OSDescription)); }
+                    catch (System.ComponentModel.Win32Exception) { }    // No program for text files: the message says where it is.
+                    return Task.FromResult(LauncherToolResult.Success("The report is \"problem-report.txt\" in the folder \"logs\" beside the game."));
+                },
+                RequiresCleanDraft: false),
+        };
 }

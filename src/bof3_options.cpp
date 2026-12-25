@@ -17,6 +17,12 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 #include "host_data_dir.h"
 #include "psx_sdl.h"
 #include "bof3_options.inc"
@@ -164,10 +170,40 @@ std::string player_folder() {
     return data.empty() ? beside : std::string(text.begin(), text.end());
 }
 
+/* Started by the launcher or by a double click, what the game writes about itself goes nowhere, and a player with a problem
+ * has nothing to send. Then it goes to logs/game.log; the run before stays as game-previous.log. */
+void keep_log() {
+#if !defined(__ANDROID__)               /* there the toolkit hands it to the system's log */
+    bool wanted = std::getenv("BOF3_LOG") != nullptr;
+#ifdef _WIN32
+    const HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+    wanted |= !err || err == INVALID_HANDLE_VALUE || GetFileType(err) == FILE_TYPE_UNKNOWN;
+#endif
+    if (!wanted) return;
+    namespace fs = std::filesystem;
+    std::error_code ignored;
+    const fs::path logs = fs::u8path(bof3_folder()) / "logs", now = logs / "game.log";
+    fs::create_directories(logs, ignored);
+    fs::rename(now, logs / "game-previous.log", ignored);
+    fs::remove(now, ignored);           /* a run that is still open keeps its name on Windows */
+#ifdef _WIN32
+    /* Both write at the end of the one file, so neither runs over the other's lines. */
+    if (!_wfreopen(now.c_str(), L"a", stderr)) return;
+    if (_wfreopen(now.c_str(), L"a", stdout)) std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
+    if (!std::freopen(now.c_str(), "a", stderr)) return;
+    if (std::freopen(now.c_str(), "a", stdout)) std::setvbuf(stdout, nullptr, _IONBF, 0);
+#endif
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    std::fprintf(stderr, "Breath of Fire III Recomp " BOF3_VERSION "\n");
+#endif
+}
+
 /* The toolkit starts with a sharper picture than the PlayStation when nothing is saved. The rule here is that
  * the game starts as it was, so the first start writes our defaults. A file that is there is left alone. */
 struct FirstSettings {
     FirstSettings() {
+        keep_log();
         const std::string path = std::string(bof3_folder()) + "settings.toml";
         if (std::ifstream(path).good()) return;
         std::map<std::string, std::string> sections;

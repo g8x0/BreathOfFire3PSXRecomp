@@ -280,7 +280,7 @@ public sealed partial class GameAdapter : JsonGameAdapterBase, IControllerAwareG
         // Someone may have put another copy of the game in place since the choice was made.
         if (!GameProcess.IsRunning(folder) && SelectionEdit(folder, Playing(values)?.Id) is { } selection) Commit(new[] { selection }, () => { });
         var arguments = new[] { "--no-launcher", "--disc", disc.Look(Text(values, DiscId)).Mount! };
-        return HostPlatform.Mobile ? new(HostPlatform.PackageRoute, folder, arguments.Concat(new[] { "--data-dir", folder }).ToArray()) : new(Path.Combine(folder, GameProcess.ExeName), folder, arguments);
+        return HostPlatform.Mobile ? new(HostPlatform.PackageRoute, folder, arguments.Concat(new[] { "--data-dir", folder }).ToArray()) : new(Path.Combine(folder, GameProcess.ExeName), folder, arguments, new Dictionary<string, string> { ["BOF3_LOG"] = "1" });
     }
 
     /// <summary>The game folder in the saved launcher settings (a new one is used once it is saved).</summary>
